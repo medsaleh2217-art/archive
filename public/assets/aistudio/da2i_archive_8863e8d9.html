@@ -1,0 +1,1888 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DA2I Archive — أرشيف تخصص DA2I</title>
+    
+    <!-- الخطوط الاحترافية: IBM Plex Sans Arabic للعربية، و Inter + JetBrains Mono للفرنسية والأكواد -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- تحميل Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        arabic: ['"IBM Plex Sans Arabic"', 'sans-serif'],
+                        latin: ['Inter', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    boxShadow: {
+                        'ai-card': '0 4px 24px -2px rgba(15, 23, 42, 0.04), 0 1px 3px 0 rgba(15, 23, 42, 0.02)',
+                        'ai-hover': '0 20px 38px -10px rgba(37, 99, 235, 0.14), 0 4px 14px -2px rgba(15, 23, 42, 0.05)',
+                        'fab-glow': '0 12px 30px -4px rgba(37, 99, 235, 0.45), 0 4px 12px -2px rgba(79, 70, 229, 0.3)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* إعدادات الخطوط والخلفية الشبكية العصرية */
+        body {
+            font-family: 'IBM Plex Sans Arabic', 'Inter', sans-serif;
+            background-color: #F8FAFC;
+            color: #0F172A;
+            -webkit-font-smoothing: antialiased;
+            overflow-x: hidden;
+        }
+
+        html[lang="fr"] body {
+            font-family: 'Inter', 'IBM Plex Sans Arabic', sans-serif;
+        }
+
+        .font-fr {
+            font-family: 'Inter', sans-serif;
+            direction: ltr;
+            unicode-bidi: isolate;
+        }
+
+        .font-code {
+            font-family: 'JetBrains Mono', monospace;
+            direction: ltr;
+            unicode-bidi: isolate;
+        }
+
+        /* خلفية الذكاء الاصطناعي المتوهجة والشبكة الهندسية الدقيقة */
+        .ai-ambient-bg {
+            position: fixed;
+            inset: 0;
+            z-index: -1;
+            background-color: #F8FAFC;
+            background-image: 
+                radial-gradient(at 85% 8%, rgba(59, 130, 246, 0.11) 0px, transparent 48%),
+                radial-gradient(at 12% 18%, rgba(99, 102, 241, 0.09) 0px, transparent 45%),
+                radial-gradient(at 50% 85%, rgba(14, 165, 233, 0.07) 0px, transparent 52%);
+        }
+
+        .ai-dot-grid {
+            position: fixed;
+            inset: 0;
+            z-index: -1;
+            background-image: radial-gradient(#CBD5E1 0.9px, transparent 0.9px);
+            background-size: 24px 24px;
+            opacity: 0.45;
+            mask-image: linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.25) 100%);
+            -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.25) 100%);
+        }
+
+        /* بطاقة البداية بتدرج زجاجي متألق */
+        .hero-glass {
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 255, 0.88) 55%, rgba(239, 246, 255, 0.92) 100%);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+        }
+
+        /* قناع تلاشي للصورة التوضيحية يتكيف مع اتجاه الصفحة RTL / LTR */
+        html[dir="rtl"] .illustration-mask {
+            mask-image: linear-gradient(to left, rgba(0,0,0,1) 66%, rgba(0,0,0,0) 100%);
+            -webkit-mask-image: linear-gradient(to left, rgba(0,0,0,1) 66%, rgba(0,0,0,0) 100%);
+        }
+        html[dir="ltr"] .illustration-mask {
+            mask-image: linear-gradient(to right, rgba(0,0,0,1) 66%, rgba(0,0,0,0) 100%);
+            -webkit-mask-image: linear-gradient(to right, rgba(0,0,0,1) 66%, rgba(0,0,0,0) 100%);
+        }
+        @media (max-width: 1023px) {
+            html[dir="rtl"] .illustration-mask,
+            html[dir="ltr"] .illustration-mask {
+                mask-image: linear-gradient(to top, rgba(0,0,0,1) 72%, rgba(0,0,0,0) 100%);
+                -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,1) 72%, rgba(0,0,0,0) 100%);
+            }
+        }
+
+        /* بطاقات المواد مع شريط علوي متدرج عند التحويم */
+        .course-card {
+            position: relative;
+            overflow: hidden;
+            background: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(10px);
+            transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+                        box-shadow 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+                        border-color 0.3s ease;
+        }
+        .course-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            inset-inline: 0;
+            height: 3px;
+            background: linear-gradient(90deg, #2563EB, #6366F1, #0EA5E9);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+        .course-card:hover {
+            transform: translateY(-5px);
+            border-color: rgba(59, 130, 246, 0.45);
+            box-shadow: 0 20px 38px -10px rgba(37, 99, 235, 0.14), 0 4px 14px -2px rgba(15, 23, 42, 0.05);
+        }
+        .course-card:hover::before {
+            opacity: 1;
+        }
+
+        /* حركة طفو هادئة للرسم الأيزومتري */
+        @keyframes subtleFloat {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-7px); }
+        }
+        .animate-float {
+            animation: subtleFloat 6.5s ease-in-out infinite;
+        }
+
+        /* بطاقة المراجعة ثلاثية الأبعاد (3D Flip Card) */
+        .perspective-1000 {
+            perspective: 1000px;
+        }
+        .flip-card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+            transform-style: preserve-3d;
+        }
+        .flip-card-inner.is-flipped {
+            transform: rotateY(180deg);
+        }
+        .flip-card-front, .flip-card-back {
+            position: absolute;
+            inset: 0;
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+        }
+        .flip-card-back {
+            transform: rotateY(180deg);
+        }
+
+        /* حركة ظهور ناعمة للعناصر */
+        @keyframes popIn {
+            from { opacity: 0; transform: translateY(10px) scale(0.97); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .animate-pop {
+            animation: popIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-blue-600 selection:text-white">
+
+    <!-- الخلفية المحيطية العصرية -->
+    <div class="ai-ambient-bg"></div>
+    <div class="ai-dot-grid"></div>
+
+    <!-- ==================== الشريط العلوي النظيف (Navbar) ==================== -->
+    <header class="sticky top-0 z-40 bg-white/80 backdrop-blur-xl border-b border-slate-200/75">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16 sm:h-[70px] gap-3">
+                
+                <!-- الشعار الرئيسي -->
+                <button type="button" onclick="navigateToHome()" class="flex items-center gap-3 group cursor-pointer text-start">
+                    <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-sky-500 flex items-center justify-center text-white shadow-md shadow-blue-600/20 group-hover:scale-105 transition-transform">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                        </svg>
+                    </div>
+                    <div class="flex flex-col">
+                        <span class="font-fr text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 leading-none">
+                            DA2I <span class="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">Archive</span>
+                        </span>
+                        <span id="brandSubtitle" class="text-[11px] font-medium text-slate-400 mt-0.5 hidden sm:inline">
+                            المنصة الأكاديمية الذكية
+                        </span>
+                    </div>
+                </button>
+
+                <!-- الأدوات اليمنى/اليسرى: مبدل اللغة + زر إضافة ملف -->
+                <div class="flex items-center gap-2.5 sm:gap-3.5">
+                    <!-- كبسولة تبديل اللغة -->
+                    <div class="inline-flex items-center bg-slate-100/90 p-1 rounded-full border border-slate-200/80 shadow-2xs" role="group" aria-label="Language Switcher">
+                        <span class="px-2 text-slate-400 hidden sm:flex items-center">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+                            </svg>
+                        </span>
+                        <button id="langBtnAr" type="button" onclick="setLanguage('ar')" class="px-3 sm:px-3.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer bg-white text-slate-900 shadow-xs">
+                            العربية
+                        </button>
+                        <button id="langBtnFr" type="button" onclick="setLanguage('fr')" class="font-fr px-3 sm:px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer text-slate-600 hover:text-slate-900">
+                            Français
+                        </button>
+                    </div>
+
+                    <!-- زر إضافة ملف -->
+                    <button type="button" onclick="openUploadModal()" class="inline-flex items-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold px-4 sm:px-5 py-2.5 rounded-full shadow-sm shadow-blue-600/25 transition-all cursor-pointer">
+                        <svg class="w-4 h-4 stroke-[2.5]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                        </svg>
+                        <span data-i18n="addFileBtn">إضافة ملف</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== الشريط التوضيحي الجامعي ==================== -->
+    <div class="bg-white/60 backdrop-blur-md border-b border-slate-200/60">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-2">
+            <p id="universityNotice" class="text-xs text-slate-600 font-medium leading-relaxed">
+                تخصص DA2I – واجهة الموقع بالعربية، بينما أسماء المواد والملفات بالفرنسية وفق نظام الجامعة.
+            </p>
+            <span class="font-code hidden md:inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50/90 border border-blue-200/70 px-2.5 py-0.5 rounded-full">
+                <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                AI Study Workspace
+            </span>
+        </div>
+    </div>
+
+    <!-- ==================== الحاوية الرئيسية للمشاهد ==================== -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-9">
+
+        <!-- ===================================================================== -->
+        <!-- المشهد 1: الصفحة الرئيسية (قائمة الوحدات والمواد الدراسية)             -->
+        <!-- ===================================================================== -->
+        <div id="homeView" class="space-y-10">
+
+            <!-- قسم البداية (Hero Section) -->
+            <section class="hero-glass rounded-3xl border border-blue-200/70 shadow-ai-card relative overflow-hidden">
+                <!-- توهج زخرفي خفيف -->
+                <div class="absolute -top-24 -left-24 w-72 h-72 bg-blue-500/10 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute -bottom-24 -right-24 w-72 h-72 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+                <div class="relative z-10 grid grid-cols-1 lg:grid-cols-12 items-center gap-6 lg:gap-4">
+                    
+                    <!-- عمود النصوص والبحث -->
+                    <div class="lg:col-span-7 p-6 sm:p-9 lg:py-11 lg:px-11 space-y-5">
+                        <!-- الشارة العلوية -->
+                        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50/95 border border-blue-200/80 text-blue-700 text-xs sm:text-[13px] font-semibold shadow-2xs">
+                            <span class="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
+                            <span data-i18n="heroBadge">أرشيف دفعة DA2I • وصول مباشر بدون تسجيل دخول</span>
+                        </div>
+
+                        <!-- العنوان الرئيسي -->
+                        <h1 class="text-3xl sm:text-4xl lg:text-[42px] font-extrabold text-slate-900 tracking-tight leading-tight">
+                            <span data-i18n="heroTitlePrefix">مقررات تخصص</span>
+                            <span class="font-fr bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">DA2I</span>
+                        </h1>
+
+                        <!-- الوصف -->
+                        <p data-i18n="heroDesc" class="text-slate-600 text-sm sm:text-base leading-relaxed max-w-2xl">
+                            تصفح جميع مواد الدفعة مرتبة حسب الوحدات الجامعية. اختر أي مادة للوصول إلى ملفاتها ثم أدوات المراجعة والاختبار الذكية.
+                        </p>
+
+                        <!-- أدوات البحث والتصفية -->
+                        <div class="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 max-w-2xl">
+                            <!-- قائمة الدفعات -->
+                            <div class="relative sm:w-48 shrink-0">
+                                <select id="promoFilter" aria-label="Promotion Filter" class="w-full appearance-none bg-white/95 hover:bg-white border border-slate-200/90 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 rounded-2xl px-4 py-3 text-sm font-semibold text-slate-700 shadow-2xs outline-none transition-all cursor-pointer">
+                                    <option value="all" data-i18n="allPromos">كل الدفعات</option>
+                                    <option value="2025-2026">Promo 2025–2026</option>
+                                    <option value="2024-2025">Promo 2024–2025</option>
+                                </select>
+                                <div class="pointer-events-none absolute inset-y-0 end-3.5 flex items-center text-slate-400">
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                                    </svg>
+                                </div>
+                            </div>
+
+                            <!-- حقل البحث -->
+                            <div class="relative flex-1">
+                                <input 
+                                    type="text" 
+                                    id="courseSearch" 
+                                    placeholder="ابحث عن مادة (مثل Python, Unix, JavaSE)..." 
+                                    class="w-full bg-white/95 hover:bg-white border border-slate-200/90 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 rounded-2xl py-3 ps-4 pe-11 text-sm text-slate-800 placeholder:text-slate-400 shadow-2xs outline-none transition-all"
+                                >
+                                <div class="absolute inset-y-0 end-3.5 flex items-center gap-1.5">
+                                    <button id="clearSearchBtn" type="button" onclick="clearHomeSearch()" class="hidden text-xs text-slate-400 hover:text-slate-700 p-1 rounded-full cursor-pointer">✕</button>
+                                    <svg class="w-4 h-4 text-slate-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                    </svg>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- عمود الرسم التوضيحي الأيزومتري -->
+                    <div class="lg:col-span-5 relative flex items-center justify-center px-4 pb-6 lg:p-0 lg:h-full min-h-[260px] sm:min-h-[300px]">
+                        <div class="absolute w-72 h-72 bg-blue-500/15 rounded-full blur-3xl pointer-events-none"></div>
+                        <div class="w-full max-w-[460px] lg:max-w-none lg:w-[112%] animate-float illustration-mask select-none">
+                            <svg viewBox="0 0 640 420" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-full h-auto drop-shadow-[0_16px_28px_rgba(37,99,235,0.10)]">
+                                <defs>
+                                    <linearGradient id="serverBody" x1="250" y1="110" x2="410" y2="310" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#3B82F6"/>
+                                        <stop offset="55%" stop-color="#1D4ED8"/>
+                                        <stop offset="100%" stop-color="#1E3A8A"/>
+                                    </linearGradient>
+                                    <linearGradient id="serverGlass" x1="260" y1="120" x2="390" y2="290" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.55"/>
+                                        <stop offset="100%" stop-color="#2563EB" stop-opacity="0.25"/>
+                                    </linearGradient>
+                                    <linearGradient id="cardSurface" x1="0" y1="0" x2="1" y2="1">
+                                        <stop offset="0%" stop-color="#FFFFFF"/>
+                                        <stop offset="100%" stop-color="#F1F5F9"/>
+                                    </linearGradient>
+                                    <linearGradient id="cloudGrad" x1="430" y1="45" x2="575" y2="150" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#FFFFFF"/>
+                                        <stop offset="100%" stop-color="#DBEAFE"/>
+                                    </linearGradient>
+                                    <linearGradient id="folderBlue" x1="0" y1="0" x2="1" y2="1">
+                                        <stop offset="0%" stop-color="#60A5FA"/>
+                                        <stop offset="100%" stop-color="#2563EB"/>
+                                    </linearGradient>
+                                    <filter id="isoShadow" x="-15%" y="-15%" width="130%" height="135%">
+                                        <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#1E3A8A" flood-opacity="0.11"/>
+                                    </filter>
+                                </defs>
+
+                                <!-- مسارات الربط الهندسية -->
+                                <g stroke="#93C5FD" stroke-width="1.3" stroke-opacity="0.7">
+                                    <path d="M120 265 L245 335 L335 285" />
+                                    <path d="M175 340 L275 285" />
+                                    <path d="M385 285 L495 345 L555 310" />
+                                    <path d="M365 298 L455 348" />
+                                    <path d="M485 155 L485 215 L410 255" stroke-dasharray="4 4"/>
+                                    <path d="M235 120 L235 170 L275 192" stroke-dasharray="4 4"/>
+                                </g>
+                                <g fill="#3B82F6">
+                                    <circle cx="120" cy="265" r="3.5"/>
+                                    <circle cx="245" cy="335" r="3.5"/>
+                                    <circle cx="495" cy="345" r="3.5"/>
+                                    <circle cx="555" cy="310" r="3.5"/>
+                                </g>
+
+                                <!-- مكتبات أكاديمية خلفية -->
+                                <g opacity="0.55" stroke="#94A3B8" stroke-width="1.2" fill="#F8FAFC">
+                                    <polygon points="75,185 135,150 135,235 75,270"/>
+                                    <line x1="75" y1="212" x2="135" y2="177"/>
+                                    <line x1="75" y1="240" x2="135" y2="205"/>
+                                    <polygon points="535,165 595,200 595,280 535,245"/>
+                                    <line x1="535" y1="192" x2="595" y2="227"/>
+                                    <line x1="535" y1="220" x2="595" y2="255"/>
+                                </g>
+
+                                <!-- نافذة الملفات العلوية (PDF / DOC / CODE) -->
+                                <g filter="url(#isoShadow)" transform="translate(115, 35)">
+                                    <polygon points="0,48 135,-28 135,58 0,134" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5"/>
+                                    <polygon points="0,48 135,-28 135,-12 0,64" fill="#EFF6FF"/>
+                                    <circle cx="12" cy="50" r="2.5" fill="#EF4444"/>
+                                    <circle cx="20" cy="45" r="2.5" fill="#F59E0B"/>
+                                    <circle cx="28" cy="40" r="2.5" fill="#10B981"/>
+                                    
+                                    <g transform="translate(18, 65) skewY(-29)">
+                                        <rect x="0" y="0" width="26" height="34" rx="4" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.2"/>
+                                        <rect x="3" y="21" width="20" height="9" rx="2" fill="#EF4444"/>
+                                        <text x="13" y="28" text-anchor="middle" fill="#FFFFFF" font-family="Inter, sans-serif" font-size="6.5" font-weight="700">PDF</text>
+                                    </g>
+                                    <g transform="translate(55, 44) skewY(-29)">
+                                        <rect x="0" y="0" width="26" height="34" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+                                        <rect x="3" y="21" width="20" height="9" rx="2" fill="#2563EB"/>
+                                        <text x="13" y="28" text-anchor="middle" fill="#FFFFFF" font-family="Inter, sans-serif" font-size="6.5" font-weight="700">DOC</text>
+                                    </g>
+                                    <g transform="translate(92, 23) skewY(-29)">
+                                        <rect x="0" y="0" width="26" height="34" rx="4" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.2"/>
+                                        <text x="13" y="15" text-anchor="middle" fill="#059669" font-family="Inter, sans-serif" font-size="8" font-weight="800">&lt;/&gt;</text>
+                                        <rect x="2" y="21" width="22" height="9" rx="2" fill="#10B981"/>
+                                        <text x="13" y="28" text-anchor="middle" fill="#FFFFFF" font-family="Inter, sans-serif" font-size="5.8" font-weight="700">CODE</text>
+                                    </g>
+                                </g>
+
+                                <!-- السحابة الرقمية مع الطرفية وقبعة التخرج -->
+                                <g filter="url(#isoShadow)">
+                                    <path d="M445 125 C425 125 412 110 415 92 C418 75 434 65 450 68 C460 46 488 38 510 50 C530 42 556 54 562 76 C578 82 586 100 580 117 C574 133 558 142 542 140 L452 132 Z" fill="url(#cloudGrad)" stroke="#93C5FD" stroke-width="1.5"/>
+                                    <g transform="translate(445, 76) skewY(24)">
+                                        <rect x="0" y="0" width="38" height="28" rx="4" fill="#1E293B"/>
+                                        <text x="7" y="15" fill="#38BDF8" font-family="monospace" font-size="10" font-weight="bold">&gt;_</text>
+                                    </g>
+                                    <g transform="translate(496, 98) skewY(24)">
+                                        <rect x="0" y="0" width="36" height="26" rx="4" fill="url(#folderBlue)"/>
+                                        <path d="M0 4 Q0 0 4 0 L14 0 L18 4 L32 4 Q36 4 36 8 L36 10 L0 10 Z" fill="#93C5FD"/>
+                                    </g>
+                                    <g transform="translate(568, 42)">
+                                        <polygon points="18,0 36,9 18,18 0,9" fill="#2563EB"/>
+                                        <path d="M7 13 L7 20 C7 23 29 23 29 20 L29 13" fill="#1D4ED8"/>
+                                        <line x1="34" y1="10" x2="34" y2="22" stroke="#60A5FA" stroke-width="1.5"/>
+                                    </g>
+                                </g>
+
+                                <!-- البرج المركزي DA2I Core Server -->
+                                <g filter="url(#isoShadow)">
+                                    <polygon points="330,325 235,272 330,220 425,272" fill="#E2E8F0" stroke="#CBD5E1" stroke-width="1.5"/>
+                                    <polygon points="330,335 235,282 235,272 330,325" fill="#CBD5E1"/>
+                                    <polygon points="330,335 425,282 425,272 330,325" fill="#94A3B8"/>
+
+                                    <polygon points="252,135 330,178 330,305 252,262" fill="url(#serverGlass)" stroke="#60A5FA" stroke-width="1.5"/>
+                                    <polygon points="408,135 330,178 330,305 408,262" fill="url(#serverBody)" stroke="#3B82F6" stroke-width="1.5"/>
+                                    
+                                    <g fill="#93C5FD" fill-opacity="0.72" font-family="monospace" font-size="8.5" font-weight="bold">
+                                        <text x="340" y="192" transform="skewY(-28) translate(0, 175)">110110100101</text>
+                                        <text x="340" y="206" transform="skewY(-28) translate(0, 175)">011011101100</text>
+                                        <text x="340" y="220" transform="skewY(-28) translate(0, 175)">101001110011</text>
+                                        <text x="340" y="234" transform="skewY(-28) translate(0, 175)">011101011010</text>
+                                        <text x="340" y="248" transform="skewY(-28) translate(0, 175)">110010110101</text>
+                                    </g>
+
+                                    <polygon points="330,92 414,138 330,184 246,138" fill="#F8FAFC" stroke="#93C5FD" stroke-width="1.8"/>
+                                    
+                                    <g transform="translate(292, 65)">
+                                        <polygon points="12,35 42,18 68,33 38,50" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.2"/>
+                                        <polygon points="15,28 45,11 71,26 41,43" fill="#FFFFFF" stroke="#60A5FA" stroke-width="1.2"/>
+                                        <polygon points="18,21 48,4 74,19 44,36" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.3"/>
+                                        <line x1="28" y1="20" x2="48" y2="9" stroke="#93C5FD" stroke-width="1.5"/>
+                                        <line x1="33" y1="24" x2="55" y2="12" stroke="#BFDBFE" stroke-width="1.5"/>
+                                        <polygon points="6,45 38,63 38,84 6,66" fill="#3B82F6"/>
+                                        <polygon points="70,45 38,63 38,84 70,66" fill="#1D4ED8"/>
+                                    </g>
+                                </g>
+
+                                <!-- بطاقة واجهة DA2I Archive العائمة -->
+                                <g filter="url(#isoShadow)" transform="translate(205, 168) skewY(28)">
+                                    <rect x="0" y="0" width="112" height="92" rx="8" fill="url(#cardSurface)" stroke="#93C5FD" stroke-width="1.5"/>
+                                    <text x="10" y="18" fill="#0F172A" font-family="Inter, sans-serif" font-size="10.5" font-weight="800">DA2I Archive</text>
+                                    <rect x="82" y="9" width="22" height="11" rx="3" fill="#DBEAFE"/>
+                                    <text x="93" y="17" text-anchor="middle" fill="#1D4ED8" font-family="Inter, sans-serif" font-size="6.5" font-weight="700">DA2I</text>
+                                    <rect x="10" y="26" width="32" height="9" rx="2.5" fill="#2563EB"/>
+                                    <text x="26" y="32.5" text-anchor="middle" fill="#FFFFFF" font-family="Inter, sans-serif" font-size="5.5" font-weight="700">C14L231</text>
+                                    <text x="10" y="44" fill="#1E293B" font-family="Inter, sans-serif" font-size="7.5" font-weight="700">Architecture &amp; Systèmes</text>
+                                    <rect x="10" y="52" width="32" height="9" rx="2.5" fill="#2563EB"/>
+                                    <text x="26" y="58.5" text-anchor="middle" fill="#FFFFFF" font-family="Inter, sans-serif" font-size="5.5" font-weight="700">C14L232</text>
+                                    <text x="10" y="70" fill="#1E293B" font-family="Inter, sans-serif" font-size="7.5" font-weight="700">Système d'exploitation</text>
+                                    <text x="10" y="83" fill="#64748B" font-family="Inter, sans-serif" font-size="6">Cours / TD / TP / Examens</text>
+                                </g>
+
+                                <!-- بطاقتا Python & Unix -->
+                                <g filter="url(#isoShadow)" transform="translate(362, 212) skewY(-28)">
+                                    <rect x="0" y="0" width="112" height="36" rx="7" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.4"/>
+                                    <circle cx="16" cy="18" r="9" fill="#EFF6FF"/>
+                                    <text x="16" y="21" text-anchor="middle" fill="#2563EB" font-family="Inter, sans-serif" font-size="8.5" font-weight="800">Py</text>
+                                    <text x="31" y="16" fill="#0F172A" font-family="Inter, sans-serif" font-size="7.5" font-weight="700">Programmation Python</text>
+                                    <text x="31" y="26" fill="#2563EB" font-family="Inter, sans-serif" font-size="6.5" font-weight="600">C14L232 · Python 3</text>
+                                </g>
+
+                                <g filter="url(#isoShadow)" transform="translate(362, 256) skewY(-28)">
+                                    <rect x="0" y="0" width="112" height="36" rx="7" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.4"/>
+                                    <circle cx="16" cy="18" r="9" fill="#EFF6FF"/>
+                                    <text x="16" y="21" text-anchor="middle" fill="#1D4ED8" font-family="Inter, sans-serif" font-size="8" font-weight="800">$_</text>
+                                    <text x="31" y="16" fill="#0F172A" font-family="Inter, sans-serif" font-size="7.5" font-weight="700">Unix &amp; JavaSE</text>
+                                    <text x="31" y="26" fill="#64748B" font-family="Inter, sans-serif" font-size="6.5" font-weight="600">POSIX · Shell · OOP</text>
+                                </g>
+
+                                <!-- مجلدات سفلية -->
+                                <g filter="url(#isoShadow)" transform="translate(155, 268)">
+                                    <polygon points="0,35 45,10 85,32 40,57" fill="#E2E8F0" stroke="#CBD5E1" stroke-width="1.2"/>
+                                    <g transform="translate(12, 5) skewY(-28)">
+                                        <rect x="0" y="0" width="38" height="28" rx="4" fill="#60A5FA"/>
+                                        <rect x="4" y="-6" width="28" height="24" rx="2" fill="#FFFFFF" stroke="#93C5FD"/>
+                                        <rect x="0" y="6" width="38" height="24" rx="4" fill="#2563EB"/>
+                                    </g>
+                                </g>
+
+                                <!-- طالبة وطالب -->
+                                <g transform="translate(120, 175)">
+                                    <polygon points="0,42 48,15 76,31 28,58" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+                                    <line x1="6" y1="45" x2="6" y2="70" stroke="#94A3B8" stroke-width="2.5"/>
+                                    <line x1="28" y1="58" x2="28" y2="82" stroke="#94A3B8" stroke-width="2.5"/>
+                                    <line x1="70" y1="34" x2="70" y2="58" stroke="#94A3B8" stroke-width="2.5"/>
+                                    <circle cx="24" cy="12" r="7" fill="#1E293B"/>
+                                    <path d="M13 36 C13 24 33 24 33 36 Z" fill="#2563EB"/>
+                                    <polygon points="32,34 46,26 54,31 40,39" fill="#94A3B8"/>
+                                    <polygon points="32,34 32,22 46,14 46,26" fill="#E2E8F0" stroke="#64748B" stroke-width="1"/>
+                                </g>
+
+                                <g transform="translate(485, 295)">
+                                    <polygon points="0,35 45,10 75,27 30,52" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+                                    <line x1="6" y1="38" x2="6" y2="62" stroke="#94A3B8" stroke-width="2.5"/>
+                                    <line x1="30" y1="52" x2="30" y2="75" stroke="#94A3B8" stroke-width="2.5"/>
+                                    <line x1="70" y1="30" x2="70" y2="54" stroke="#94A3B8" stroke-width="2.5"/>
+                                    <polygon points="22,26 38,17 38,5 22,14" fill="#1E293B" stroke="#3B82F6" stroke-width="1.2"/>
+                                    <polygon points="22,26 38,17 48,23 32,32" fill="#CBD5E1"/>
+                                    <circle cx="52" cy="14" r="7" fill="#1E293B"/>
+                                    <path d="M40 42 C40 26 62 26 62 42 Z" fill="#3B82F6"/>
+                                </g>
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- رسالة عدم وجود نتائج -->
+            <div id="homeEmptyState" class="hidden bg-white/90 backdrop-blur-md rounded-3xl border border-slate-200/80 p-10 text-center space-y-3 shadow-ai-card">
+                <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                </div>
+                <h3 data-i18n="noCoursesTitle" class="text-base font-bold text-slate-900">لم يتم العثور على مواد مطابقة</h3>
+                <p data-i18n="noCoursesDesc" class="text-sm text-slate-500">جرّب البحث باسم مادة آخر مثل Python أو Unix أو SQL، أو أعد ضبط التصفية.</p>
+                <button type="button" onclick="clearHomeSearch()" data-i18n="resetFilterBtn" class="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:text-blue-700 pt-1 cursor-pointer">
+                    إعادة عرض جميع المواد
+                </button>
+            </div>
+
+            <!-- حاوية الوحدات والمواد (يتم توليدها ديناميكياً من مصفوفة البيانات) -->
+            <div id="modulesContainer" class="space-y-10"></div>
+
+        </div>
+
+        <!-- ===================================================================== -->
+        <!-- المشهد 2: صفحة أرشيف المادة (Subject Archive View)                    -->
+        <!-- ===================================================================== -->
+        <div id="subjectView" class="hidden space-y-6 animate-pop">
+            
+            <!-- بطاقة رأس المادة -->
+            <section class="bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-ai-card relative overflow-hidden">
+                <div class="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500"></div>
+                
+                <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
+                    <!-- زر العودة -->
+                    <button type="button" onclick="navigateToHome()" class="inline-flex items-center gap-2 text-sm font-bold text-blue-600 hover:text-blue-700 bg-blue-50/80 hover:bg-blue-100/80 px-4 py-2 rounded-full transition-colors cursor-pointer">
+                        <span id="backArrowIcon">→</span>
+                        <span data-i18n="backToCourses">العودة إلى قائمة المواد</span>
+                    </button>
+
+                    <!-- تلميح سريع للزر العائم الذكي -->
+                    <button type="button" onclick="openAiTool('mindmap')" class="inline-flex items-center gap-2 text-xs font-semibold text-indigo-700 bg-indigo-50/90 hover:bg-indigo-100/80 border border-indigo-200/70 px-3.5 py-1.5 rounded-full transition-all cursor-pointer">
+                        <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+                        </svg>
+                        <span data-i18n="subjectAiHint">أدوات المراجعة الذكية متاحة أسفل الشاشة</span>
+                    </button>
+                </div>
+
+                <!-- بيانات المادة -->
+                <div class="space-y-3">
+                    <div id="subjectMetaLine" class="font-fr flex flex-wrap items-center gap-2 text-xs sm:text-[13px] font-semibold text-slate-500">
+                        <span id="subjectModuleCode" class="text-blue-600 font-bold bg-blue-50 px-2.5 py-0.5 rounded-md">Module C14L232</span>
+                        <span>·</span>
+                        <span id="subjectCredits">3,0 crédits</span>
+                        <span>·</span>
+                        <span id="subjectModuleName">Développement &amp; Programmation</span>
+                    </div>
+
+                    <h1 id="subjectTitle" class="font-fr text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight">
+                        Programmation Python
+                    </h1>
+
+                    <p id="subjectDescription" class="font-fr text-sm sm:text-[15px] text-slate-600 leading-relaxed max-w-4xl">
+                        Structures de données Python 3 (listes, dictionnaires), récursivité, recherche dichotomique et traitement de fichiers CSV.
+                    </p>
+
+                    <!-- وسوم المواضيع -->
+                    <div id="subjectTopicsList" class="font-fr pt-2 flex flex-wrap items-center gap-2"></div>
+                </div>
+            </section>
+
+            <!-- شريط تصفية الملفات داخل المادة -->
+            <section class="bg-white/90 backdrop-blur-md rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 shadow-ai-card flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3.5">
+                <!-- البحث + الدفعة -->
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
+                    <div class="relative flex-1 max-w-md">
+                        <input 
+                            type="text" 
+                            id="docSearchInput" 
+                            placeholder="ابحث في المحاضرات، التمارين (TD) أو الكود..." 
+                            class="w-full bg-slate-50/80 focus:bg-white border border-slate-200/90 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 rounded-xl py-2.5 ps-4 pe-10 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition-all"
+                        >
+                        <svg class="w-4 h-4 text-slate-400 absolute inset-y-0 end-3.5 my-auto pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                    </div>
+
+                    <div class="relative sm:w-44">
+                        <select id="docPromoFilter" class="w-full appearance-none bg-slate-50/80 focus:bg-white border border-slate-200/90 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-700 outline-none cursor-pointer">
+                            <option value="all" data-i18n="allPromos">كل الدفعات</option>
+                            <option value="2025-2026">Promo 2025–2026</option>
+                            <option value="2024-2025">Promo 2024–2025</option>
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 end-3 flex items-center text-slate-400">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- تبويبات نوع الملف -->
+                <div id="docTypeTabs" class="inline-flex items-center bg-slate-100/90 p-1 rounded-xl border border-slate-200/70 overflow-x-auto gap-1 shrink-0"></div>
+            </section>
+
+            <!-- قائمة الملفات الخاصة بالمادة -->
+            <section id="documentsListContainer" class="space-y-3.5 pb-20"></section>
+
+        </div>
+    </main>
+
+    <!-- ==================== الزر العائم المربع الذكي (Squircle Floating Action Button) ==================== -->
+    <!-- يظهر فقط داخل صفحة المادة، ويتغير موضعه تلقائياً حسب اللغة (يسار في العربية، يمين في الفرنسية) -->
+    <div id="smartFabWrapper" class="hidden fixed bottom-6 left-6 z-40 flex flex-col items-start">
+        
+        <!-- القائمة المنبثقة ذات الخيارات الثلاثة الخاصة بالمادة -->
+        <div id="smartFabMenu" class="hidden mb-3.5 w-64 bg-white/95 backdrop-blur-xl rounded-2xl border border-blue-200/80 shadow-2xl p-2 space-y-1.5 animate-pop">
+            <div class="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between">
+                <span data-i18n="fabMenuHeader" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">أدوات المادة الذكية</span>
+                <span id="fabSubjectTag" class="font-code text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">Python</span>
+            </div>
+
+            <!-- الخيار 1: الخريطة الذهنية -->
+            <button type="button" onclick="openAiTool('mindmap')" class="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-blue-50/90 text-slate-800 hover:text-blue-700 transition-all group cursor-pointer text-start">
+                <div class="w-9 h-9 rounded-xl bg-blue-100/80 text-blue-600 group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 113 0m-3 6a1.5 1.5 0 00-3 0v2a7.5 7.5 0 0015 0v-5a1.5 1.5 0 00-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 013 0v1m0 0V11m0-5.5a1.5 1.5 0 013 0v3m0 0V11" />
+                    </svg>
+                </div>
+                <div class="flex flex-col">
+                    <span data-i18n="toolMindmap" class="text-sm font-bold leading-tight">الخريطة الذهنية</span>
+                    <span data-i18n="toolMindmapSub" class="text-[11px] text-slate-400">مخطط مفاهيم المادة</span>
+                </div>
+            </button>
+
+            <!-- الخيار 2: بطاقات المراجعة -->
+            <button type="button" onclick="openAiTool('flashcards')" class="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-indigo-50/90 text-slate-800 hover:text-indigo-700 transition-all group cursor-pointer text-start">
+                <div class="w-9 h-9 rounded-xl bg-indigo-100/80 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                    </svg>
+                </div>
+                <div class="flex flex-col">
+                    <span data-i18n="toolFlashcards" class="text-sm font-bold leading-tight">بطاقات المراجعة</span>
+                    <span data-i18n="toolFlashcardsSub" class="text-[11px] text-slate-400">حفظ سريع وتفاعلي</span>
+                </div>
+            </button>
+
+            <!-- الخيار 3: اختبرني -->
+            <button type="button" onclick="openAiTool('quiz')" class="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-sky-50/90 text-slate-800 hover:text-sky-700 transition-all group cursor-pointer text-start">
+                <div class="w-9 h-9 rounded-xl bg-sky-100/80 text-sky-600 group-hover:bg-sky-600 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+                <div class="flex flex-col">
+                    <span data-i18n="toolQuiz" class="text-sm font-bold leading-tight">اختبرني</span>
+                    <span data-i18n="toolQuizSub" class="text-[11px] text-slate-400">أسئلة تقييم فورية</span>
+                </div>
+            </button>
+        </div>
+
+        <!-- الزر المربع ذو الزوايا المستديرة (Squircle Square Button) -->
+        <button 
+            id="smartFabBtn"
+            type="button" 
+            onclick="toggleSmartFabMenu()" 
+            aria-label="أدوات الذكاء الاصطناعي للمادة"
+            class="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-sky-500 hover:from-blue-700 hover:to-indigo-700 text-white shadow-fab-glow flex items-center justify-center transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer border border-white/25 relative group"
+        >
+            <!-- حلقة نبض خفيفة -->
+            <span class="absolute inset-0 rounded-2xl bg-blue-500/30 animate-ping opacity-20 pointer-events-none"></span>
+            
+            <!-- أيقونة الذكاء الاصطناعي / القائمة -->
+            <svg id="fabSparkleIcon" class="w-7 h-7 transition-transform duration-300 group-hover:rotate-12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z" />
+            </svg>
+            <svg id="fabCloseIcon" class="hidden w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+        </button>
+    </div>
+
+    <!-- ==================== النافذة التفاعلية لأدوات الذكاء الاصطناعي للمادة ==================== -->
+    <div id="aiWorkspaceModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+        <div class="bg-white rounded-3xl border border-slate-200/90 max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-pop">
+            
+            <!-- رأس النافذة التفاعلية -->
+            <div class="px-5 sm:px-7 py-4 bg-gradient-to-r from-slate-50 via-blue-50/50 to-indigo-50/50 border-b border-slate-200/80 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-sm">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h3 id="aiModalTitle" class="text-base sm:text-lg font-extrabold text-slate-900">الخريطة الذهنية</h3>
+                            <span id="aiModalSubjectBadge" class="font-fr text-xs font-bold text-blue-700 bg-blue-100/80 px-2.5 py-0.5 rounded-full">Programmation Python</span>
+                        </div>
+                        <p id="aiModalSubtitle" class="text-xs text-slate-500">أداة مراجعة تفاعلية مخصصة لمحتوى هذه المادة</p>
+                    </div>
+                </div>
+
+                <!-- أزرار التبديل السريع بين الأدوات الثلاث داخل النافذة -->
+                <div class="flex items-center gap-2">
+                    <div class="hidden sm:inline-flex bg-slate-200/70 p-1 rounded-xl text-xs font-bold">
+                        <button type="button" id="tabBtnMindmap" onclick="switchAiTab('mindmap')" data-i18n="toolMindmap" class="px-3 py-1.5 rounded-lg transition-all cursor-pointer">الخريطة الذهنية</button>
+                        <button type="button" id="tabBtnFlashcards" onclick="switchAiTab('flashcards')" data-i18n="toolFlashcards" class="px-3 py-1.5 rounded-lg transition-all cursor-pointer">بطاقات المراجعة</button>
+                        <button type="button" id="tabBtnQuiz" onclick="switchAiTab('quiz')" data-i18n="toolQuiz" class="px-3 py-1.5 rounded-lg transition-all cursor-pointer">اختبرني</button>
+                    </div>
+                    <button type="button" onclick="closeAiModal()" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center font-bold transition-colors cursor-pointer">✕</button>
+                </div>
+            </div>
+
+            <!-- شريط تبديل للهواتف داخل النافذة -->
+            <div class="flex sm:hidden bg-slate-100 px-4 py-2 border-b border-slate-200/70 justify-around text-xs font-bold">
+                <button type="button" id="mobTabMindmap" onclick="switchAiTab('mindmap')" data-i18n="toolMindmap" class="px-3 py-1.5 rounded-lg">الخريطة الذهنية</button>
+                <button type="button" id="mobTabFlashcards" onclick="switchAiTab('flashcards')" data-i18n="toolFlashcards" class="px-3 py-1.5 rounded-lg">بطاقات المراجعة</button>
+                <button type="button" id="mobTabQuiz" onclick="switchAiTab('quiz')" data-i18n="toolQuiz" class="px-3 py-1.5 rounded-lg">اختبرني</button>
+            </div>
+
+            <!-- جسم النافذة الديناميكي -->
+            <div id="aiModalBody" class="p-5 sm:p-7 overflow-y-auto flex-1 bg-slate-50/60"></div>
+        </div>
+    </div>
+
+    <!-- ==================== نافذة قراءة الملف (Document Reader Modal) ==================== -->
+    <div id="docReaderModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+        <div class="bg-white rounded-3xl border border-slate-200 max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-pop">
+            <div class="px-6 py-4 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-3">
+                <div>
+                    <span id="readerDocBadge" class="font-code text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-md">TD · 2025–2026</span>
+                    <h3 id="readerDocTitle" class="font-fr text-base sm:text-lg font-bold text-slate-900 mt-1">TD 03 : Récursivité, Comptage &amp; Recherche Dichotomique</h3>
+                </div>
+                <button type="button" onclick="closeDocReader()" class="w-9 h-9 rounded-xl bg-slate-200/70 hover:bg-slate-200 text-slate-700 flex items-center justify-center font-bold cursor-pointer">✕</button>
+            </div>
+            <div class="p-6 overflow-y-auto space-y-4">
+                <p id="readerDocSummary" class="font-fr text-sm text-slate-600 leading-relaxed"></p>
+                <div class="bg-slate-900 text-slate-100 rounded-2xl p-4 sm:p-5 overflow-x-auto">
+                    <div class="flex items-center justify-between text-xs text-slate-400 pb-3 mb-3 border-b border-slate-800 font-code">
+                        <span id="readerFileName">TD03_Recursivite_Dichotomie.md</span>
+                        <span>DA2I Archive Preview</span>
+                    </div>
+                    <pre id="readerCodeContent" class="font-code text-xs sm:text-[13px] leading-relaxed text-sky-300 whitespace-pre-wrap"></pre>
+                </div>
+            </div>
+            <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200/80 flex items-center justify-end gap-2.5">
+                <button type="button" onclick="closeDocReader()" data-i18n="closeBtn" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-200/70 cursor-pointer">إغلاق</button>
+                <button type="button" id="readerDownloadBtn" class="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    <span data-i18n="downloadBtn">تنزيل</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== نافذة إضافة ملف (Upload Modal) ==================== -->
+    <div id="uploadModal" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl border border-slate-200 max-w-md w-full p-6 shadow-2xl space-y-5 animate-pop">
+            <div class="flex items-center justify-between">
+                <h3 data-i18n="uploadModalTitle" class="text-lg font-bold text-slate-900">إضافة ملف جديد للأرشيف</h3>
+                <button type="button" onclick="closeUploadModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer">✕</button>
+            </div>
+            <form onsubmit="handleUploadSubmit(event)" class="space-y-4">
+                <div>
+                    <label data-i18n="uploadSubjectLabel" class="block text-xs font-bold text-slate-700 mb-1.5">المادة الدراسية</label>
+                    <select id="uploadCourseSelect" class="font-fr w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-500"></select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label data-i18n="uploadTypeLabel" class="block text-xs font-bold text-slate-700 mb-1.5">نوع الملف</label>
+                        <select class="font-fr w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-500">
+                            <option>Cours</option>
+                            <option>TD</option>
+                            <option>TP</option>
+                            <option>Examens</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label data-i18n="uploadPromoLabel" class="block text-xs font-bold text-slate-700 mb-1.5">الدفعة</label>
+                        <select class="font-fr w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-500">
+                            <option>2025–2026</option>
+                            <option>2024–2025</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="border-2 border-dashed border-blue-200 bg-blue-50/40 rounded-2xl p-5 text-center space-y-1">
+                    <p data-i18n="uploadDropText" class="text-sm font-semibold text-blue-700">اختر ملفاً أو اسحبه إلى هنا</p>
+                    <p class="font-code text-xs text-slate-500">PDF, MD, PY, JAVA, SQL, C</p>
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeUploadModal()" data-i18n="cancelBtn" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer">إلغاء</button>
+                    <button type="submit" data-i18n="submitFileBtn" class="px-5 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm cursor-pointer">رفع الملف</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== تذييل الصفحة ==================== -->
+    <footer class="mt-auto border-t border-slate-200/75 bg-white/75 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <div class="flex items-center gap-2">
+                <span class="font-fr font-bold text-slate-800">DA2I Archive</span>
+                <span>•</span>
+                <span data-i18n="footerDesc">منصة أرشفة ومراجعة مقررات تخصص DA2I</span>
+            </div>
+            <div class="font-code text-slate-400">
+                C14L231 · C14L232 · C14L233
+            </div>
+        </div>
+    </footer>
+
+    <!-- ==================== إشعار تفاعلي (Toast) ==================== -->
+    <div id="toastBox" class="fixed bottom-6 right-6 z-50 pointer-events-none opacity-0 translate-y-3 transition-all duration-300">
+        <div class="bg-slate-900/95 backdrop-blur-md text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 border border-slate-700/70">
+            <span class="w-2 h-2 rounded-full bg-blue-400"></span>
+            <span id="toastText"></span>
+        </div>
+    </div>
+
+    <!-- ==================== قاعدة البيانات والمنطق التفاعلي ==================== -->
+    <script>
+        // 1. قاموس الترجمة للواجهة (العربية RTL / الفرنسية LTR)
+        const i18n = {
+            ar: {
+                brandSubtitle: 'المنصة الأكاديمية الذكية',
+                addFileBtn: 'إضافة ملف',
+                universityNotice: 'تخصص DA2I – واجهة الموقع بالعربية، بينما أسماء المواد والملفات بالفرنسية وفق نظام الجامعة.',
+                heroBadge: 'أرشيف دفعة DA2I • وصول مباشر بدون تسجيل دخول',
+                heroTitlePrefix: 'مقررات تخصص',
+                heroDesc: 'تصفح جميع مواد الدفعة مرتبة حسب الوحدات الجامعية. اختر أي مادة للوصول إلى ملفاتها ثم أدوات المراجعة والاختبار الذكية.',
+                allPromos: 'كل الدفعات',
+                searchCoursePlaceholder: 'ابحث عن مادة (مثل Python, Unix, JavaSE)...',
+                viewFilesBtn: 'عرض الملفات',
+                noCoursesTitle: 'لم يتم العثور على مواد مطابقة',
+                noCoursesDesc: 'جرّب البحث باسم مادة آخر مثل Python أو Unix أو SQL، أو أعد ضبط التصفية.',
+                resetFilterBtn: 'إعادة عرض جميع المواد',
+                backToCourses: 'العودة إلى قائمة المواد',
+                subjectAiHint: 'أدوات المراجعة الذكية متاحة أسفل الشاشة',
+                searchDocPlaceholder: 'ابحث في المحاضرات، التمارين (TD) أو الكود...',
+                allDocsTab: 'الكل',
+                readHereBtn: 'قراءة هنا',
+                downloadBtn: 'تنزيل',
+                fabMenuHeader: 'أدوات المادة الذكية',
+                toolMindmap: 'الخريطة الذهنية',
+                toolMindmapSub: 'مخطط مفاهيم المادة',
+                toolFlashcards: 'بطاقات المراجعة',
+                toolFlashcardsSub: 'حفظ سريع وتفاعلي',
+                toolQuiz: 'اختبرني',
+                toolQuizSub: 'أسئلة تقييم فورية',
+                aiModalSubtitle: 'أداة مراجعة تفاعلية مخصصة لمحتوى هذه المادة',
+                flipCardHint: 'اضغط على البطاقة لقلبها وعرض الإجابة',
+                prevCard: 'السابق',
+                nextCard: 'التالي',
+                quizCheckBtn: 'تحقق من الإجابة',
+                quizNextBtn: 'السؤال التالي',
+                quizRestartBtn: 'إعادة الاختبار',
+                quizScoreTitle: 'نتيجتك في هذا الاختبار',
+                uploadModalTitle: 'إضافة ملف جديد للأرشيف',
+                uploadSubjectLabel: 'المادة الدراسية',
+                uploadTypeLabel: 'نوع الملف',
+                uploadPromoLabel: 'الدفعة',
+                uploadDropText: 'اختر ملفاً أو اسحبه إلى هنا',
+                cancelBtn: 'إلغاء',
+                submitFileBtn: 'رفع الملف',
+                closeBtn: 'إغلاق',
+                footerDesc: 'منصة أرشفة ومراجعة مقررات تخصص DA2I',
+                toastUploadSuccess: 'تم استلام الملف بنجاح وسيتم إضافته للأرشيف!',
+                toastDownloading: 'جاري تنزيل الملف:'
+            },
+            fr: {
+                brandSubtitle: 'Espace Académique Intelligent',
+                addFileBtn: 'Ajouter un fichier',
+                universityNotice: 'Filière DA2I – Interface bilingue, intitulés des modules et supports de cours conservés en français.',
+                heroBadge: 'Archive Promo DA2I • Accès direct sans inscription',
+                heroTitlePrefix: 'Matières de la filière',
+                heroDesc: 'Parcourez l’ensemble des matières classées par unités d’enseignement. Sélectionnez une matière pour accéder à ses supports et outils IA.',
+                allPromos: 'Toutes les promos',
+                searchCoursePlaceholder: 'Rechercher une matière (ex: Python, Unix, JavaSE)...',
+                viewFilesBtn: 'Voir les fichiers',
+                noCoursesTitle: 'Aucune matière correspondante',
+                noCoursesDesc: 'Essayez un autre mot-clé comme Python, Unix ou SQL, ou réinitialisez les filtres.',
+                resetFilterBtn: 'Afficher toutes les matières',
+                backToCourses: 'Retour à la liste des matières',
+                subjectAiHint: 'Outils de révision IA disponibles en bas de l’écran',
+                searchDocPlaceholder: 'Rechercher dans les Cours, TD, TP ou codes...',
+                allDocsTab: 'Tout',
+                readHereBtn: 'Lire ici',
+                downloadBtn: 'Télécharger',
+                fabMenuHeader: 'Outils IA de la matière',
+                toolMindmap: 'Carte mentale',
+                toolMindmapSub: 'Schéma des concepts clés',
+                toolFlashcards: 'Cartes mémoire',
+                toolFlashcardsSub: 'Révision active rapide',
+                toolQuiz: 'Testez-moi',
+                toolQuizSub: 'Quiz d’auto-évaluation',
+                aiModalSubtitle: 'Outil de révision interactif généré pour cette matière',
+                flipCardHint: 'Cliquez sur la carte pour révéler la réponse',
+                prevCard: 'Précédent',
+                nextCard: 'Suivant',
+                quizCheckBtn: 'Valider la réponse',
+                quizNextBtn: 'Question suivante',
+                quizRestartBtn: 'Recommencer le quiz',
+                quizScoreTitle: 'Votre score final',
+                uploadModalTitle: 'Ajouter un fichier à l’archive',
+                uploadSubjectLabel: 'Matière concernée',
+                uploadTypeLabel: 'Type de document',
+                uploadPromoLabel: 'Promotion',
+                uploadDropText: 'Sélectionnez un fichier ou glissez-le ici',
+                cancelBtn: 'Annuler',
+                submitFileBtn: 'Envoyer',
+                closeBtn: 'Fermer',
+                footerDesc: 'Plateforme d’archivage et de révision de la filière DA2I',
+                toastUploadSuccess: 'Fichier reçu avec succès et ajouté à l’archive !',
+                toastDownloading: 'Téléchargement de :'
+            }
+        };
+
+        // 2. بيانات الوحدات والمواد الكاملة مع الملفات وأدوات الذكاء الاصطناعي الخاصة بكل مادة
+        const modulesData = [
+            {
+                code: 'C14L231',
+                title: 'Architecture & Systèmes',
+                courses: [
+                    {
+                        id: 'unix',
+                        shortName: 'Unix',
+                        code: 'C14L231',
+                        credits: '3,0 crédits',
+                        title: 'Projets Unix',
+                        description: 'Commandes avancées POSIX, pipelines et redirections, droits chmod, scripts Shell Bash et automatisation par filtres grep, sed et awk.',
+                        topics: ['Commandes POSIX', 'Pipelines & Redirections', 'Droits chmod/chown', 'Scripts Shell Bash'],
+                        promos: ['2025-2026', '2024-2025'],
+                        iconColor: 'from-slate-700 to-slate-900',
+                        iconText: '$_',
+                        documents: [
+                            { type: 'Cours', promo: '2025–2026', file: 'Cours01_Shell_POSIX.md', size: '4 Ko', title: 'Cours 01 : Environnement POSIX, Flux Standard & Tubes', desc: 'Gestion des descripteurs stdin/stdout/stderr, redirections et enchaînement de commandes.', preview: '# Commandes POSIX & Pipelines\nls -la | grep ".sh$" | wc -l\nchmod u+x script_backup.sh' },
+                            { type: 'TD', promo: '2025–2026', file: 'TD02_Filtres_Regex.sh', size: '2 Ko', title: 'TD 02 : Extraction de données avec grep, cut et awk', desc: 'Analyse de journaux système et manipulation de fichiers textes structurés.', preview: '#!/bin/bash\n# Extraction des utilisateurs actifs\nawk -F: \'$3 >= 1000 {print $1}\' /etc/passwd' }
+                        ],
+                        aiTools: {
+                            mindmap: [
+                                { branch: 'Système de fichiers', nodes: ['Arborescence /', 'Inodes & Liens', 'Permissions rwx (chmod)'] },
+                                { branch: 'Flux & Redirections', nodes: ['stdin (0), stdout (1), stderr (2)', 'Opérateurs >, >>, 2>&1', 'Tubes anonymes |'] },
+                                { branch: 'Scripting Bash', nodes: ['Variables & Paramètres $1..$#', 'Structures if / for / while', 'Filtres grep, sed, awk'] }
+                            ],
+                            flashcards: [
+                                { q: 'Que fait la commande chmod 750 script.sh ?', a: 'Donne rwx (7) au propriétaire, r-x (5) au groupe, et aucun droit (0) aux autres.' },
+                                { q: 'Comment rediriger à la fois stdout et stderr vers un fichier log.txt ?', a: 'commande > log.txt 2>&1' }
+                            ],
+                            quiz: [
+                                { q: 'Quel symbole permet de connecter la sortie standard d’une commande à l’entrée d’une autre ?', options: ['&', '|', '>', ';'], correct: 1, exp: 'Le tube (pipe |) connecte stdout de la commande gauche à stdin de la commande droite.' },
+                                { q: 'Quelle variable spéciale contient le code de retour de la dernière commande exécutée ?', options: ['$0', '$#', '$?', '$$'], correct: 2, exp: '$? renvoie 0 en cas de succès et une valeur non nulle en cas d’erreur.' }
+                            ]
+                        }
+                    },
+                    {
+                        id: 'os',
+                        shortName: 'Systèmes',
+                        code: 'C14L231',
+                        credits: '3,0 crédits',
+                        title: "Système d'exploitation",
+                        description: 'Gestion des processus (fork, exec, wait), ordonnancement CPU, synchronisation par sémaphores/mutex et gestion de la mémoire virtuelle.',
+                        topics: ['Processus & Threads', 'Ordonnancement CPU', 'Sémaphores & Mutex', 'Mémoire Virtuelle'],
+                        promos: ['2025-2026', '2024-2025'],
+                        iconColor: 'from-blue-600 to-cyan-600',
+                        iconText: 'OS',
+                        documents: [
+                            { type: 'Cours', promo: '2025–2026', file: 'Cours01_Processus_Fork.pdf', size: '12 Ko', title: 'Cours 01 : Cycle de vie des processus et appels système', desc: 'Création de processus fils avec fork(), recouvrement avec exec() et attente wait().', preview: 'pid_t pid = fork();\nif (pid == 0) {\n    // Code exécuté par le processus fils\n    execlp("ls", "ls", "-l", NULL);\n}' },
+                            { type: 'Examens', promo: '2024–2025', file: 'Examen_OS_2025.md', size: '3 Ko', title: 'Examen Final : Ordonnancement Round-Robin & Sémaphores', desc: 'Calcul de temps moyen d’attente et résolution du problème Producteur-Consommateur.', preview: 'Quantum Q = 2ms\nProcessus P1(arrive=0, duree=5), P2(arrive=1, duree=3)...' }
+                        ],
+                        aiTools: {
+                            mindmap: [
+                                { branch: 'Gestion des Processus', nodes: ['PCB (Process Control Block)', 'Appels fork(), exec(), wait()', 'États : Prêt, Élu, Bloqué'] },
+                                { branch: 'Ordonnancement CPU', nodes: ['FIFO / SJF', 'Round-Robin (Quantum)', 'Priorités dynamiques'] },
+                                { branch: 'Synchronisation', nodes: ['Section critique', 'Mutex & Sémaphores P()/V()', 'Interblocage (Deadlock)'] }
+                            ],
+                            flashcards: [
+                                { q: 'Que retourne l’appel système fork() dans le processus fils ?', a: 'Il retourne 0 dans le processus fils, et le PID du fils dans le processus père.' },
+                                { q: 'Quelles sont les 4 conditions de Coffman pour un interblocage (Deadlock) ?', a: 'Exclusion mutuelle, Détention et attente, Non-préemption, Attente circulaire.' }
+                            ],
+                            quiz: [
+                                { q: 'Quel algorithme d’ordonnancement utilise un quantum de temps fixe ?', options: ['FIFO', 'SJF', 'Round-Robin', 'LIFO'], correct: 2, exp: 'Round-Robin attribue un quantum de temps égal à chaque processus prêt de manière circulaire.' }
+                            ]
+                        }
+                    },
+                    {
+                        id: 'archi',
+                        shortName: 'Architecture',
+                        code: 'C14L231',
+                        credits: '3,0 crédits',
+                        title: 'Composantes logiques et Architecture des ordinateurs',
+                        description: 'Algèbre de Boole, portes logiques, circuits combinatoires et séquentiels, représentation binaire et architecture de Von Neumann.',
+                        topics: ['Algèbre de Boole', 'Circuits Combinatoires', 'Bascules & Registres', 'Von Neumann'],
+                        promos: ['2025-2026'],
+                        iconColor: 'from-indigo-600 to-blue-700',
+                        iconText: 'CPU',
+                        documents: [
+                            { type: 'Cours', promo: '2025–2026', file: 'Cours01_Algebre_Boole.pdf', size: '9 Ko', title: 'Cours 01 : Simplification de Karnaugh et Portes Logiques', desc: 'Tables de vérité, formes canoniques et synthèse de multiplexeurs.', preview: 'F(A,B,C) = A.B + /A.C\nSimplification par tableau de Karnaugh à 3 variables.' }
+                        ],
+                        aiTools: {
+                            mindmap: [
+                                { branch: 'Logique Combinatoire', nodes: ['Portes AND, OR, NOT, XOR', 'Tableaux de Karnaugh', 'Multiplexeurs & Additionneurs'] },
+                                { branch: 'Logique Séquentielle', nodes: ['Horloge & Front montant', 'Bascules D et JK', 'Registres & Compteurs'] },
+                                { branch: 'Architecture CPU', nodes: ['ALU & Unité de contrôle', 'Registres PC, IR, ACC', 'Cycle Fetch-Decode-Execute'] }
+                            ],
+                            flashcards: [
+                                { q: 'Quel est le rôle du registre PC (Program Counter) ?', a: 'Il contient l’adresse mémoire de la prochaine instruction à exécuter.' }
+                            ],
+                            quiz: [
+                                { q: 'Combien de bits faut-il pour adresser 1 Ko (1024 octets) de mémoire ?', options: ['8 bits', '10 bits', '12 bits', '16 bits'], correct: 1, exp: '2^10 = 1024, donc 10 lignes d’adresse sont nécessaires.' }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                code: 'C14L232',
+                title: 'Développement & Programmation',
+                courses: [
+                    {
+                        id: 'python',
+                        shortName: 'Python',
+                        code: 'C14L232',
+                        credits: '3,0 crédits',
+                        title: 'Programmation Python',
+                        description: 'Structures de données Python 3 (listes, dictionnaires), récursivité, recherche dichotomique et traitement de fichiers CSV.',
+                        topics: ['Listes & Dictionnaires', 'Récursivité', 'Dichotomie', 'Fichiers CSV'],
+                        promos: ['2025-2026', '2024-2025'],
+                        iconColor: 'from-blue-600 to-indigo-600',
+                        iconText: 'Py',
+                        documents: [
+                            { type: 'TD', promo: '2025–2026', file: 'TD03_Recursivite_Dichotomie.md', size: '1 Ko', title: 'TD 03 : Récursivité, Comptage & Recherche Dichotomique', desc: 'Cas de base récursif avant l’appel, dictionnaire de fréquences et recherche binaire en O(log n).', preview: 'def recherche_dichotomique(tab, cible):\n    gauche, droite = 0, len(tab) - 1\n    while gauche <= droite:\n        milieu = (gauche + droite) // 2\n        if tab[milieu] == cible:\n            return milieu\n        elif tab[milieu] < cible:\n            gauche = milieu + 1\n        else:\n            droite = milieu - 1\n    return -1' },
+                            { type: 'Cours', promo: '2025–2026', file: 'Cours01_Python_Bases.md', size: '1 Ko', title: 'Cours 01 : Entrées/Sorties, Listes et Dictionnaires', desc: 'Fonctions input()/print(), opérations O(1)/O(n) sur listes et dictionnaires avec .get().', preview: 'etudiant = {"nom": "Sami", "filiere": "DA2I", "notes": [15, 17, 16]}\nmoyenne = sum(etudiant["notes"]) / len(etudiant["notes"])\nprint(f"Moyenne : {moyenne:.2f}")' },
+                            { type: 'TP', promo: '2024–2025', file: 'TP02_analyse_notes.py', size: '1 Ko', title: 'TP 02 : Traitement de Fichiers CSV & Moyennes', desc: 'Lecture sécurisée avec with open(), parsing CSV et calcul de moyenne pondérée.', preview: 'import csv\nwith open("notes_da2i.csv", mode="r", encoding="utf-8") as f:\n    lecteur = csv.DictReader(f, delimiter=";")\n    for ligne in lecteur:\n        print(ligne["Etudiant"], ligne["Note"])' },
+                            { type: 'Examens', promo: '2024–2025', file: 'Examen_Python_2025.md', size: '1 Ko', title: 'Examen Final 2025 : Structures imbriquées & Complexité', desc: 'Sujet complet avec corrigé détaillé sur les dictionnaires imbriqués et la récursivité.', preview: 'def compter_occurrences(liste):\n    freq = {}\n    for x in liste:\n        freq[x] = freq.get(x, 0) + 1\n    return freq' }
+                        ],
+                        aiTools: {
+                            mindmap: [
+                                { branch: 'Structures de Données', nodes: ['Listes (mutables, indexées)', 'Tuples (immutables)', 'Dictionnaires Clé:Valeur O(1)', 'Ensembles (set) sans doublons'] },
+                                { branch: 'Algorithmique', nodes: ['Récursivité (Cas de base + Appel)', 'Recherche dichotomique O(log n)', 'Tris et Compréhensions de listes'] },
+                                { branch: 'Fichiers & Modules', nodes: ['Context manager with open()', 'Module csv (reader / DictReader)', 'Gestion d’exceptions try/except'] }
+                            ],
+                            flashcards: [
+                                { q: 'Quelle est la complexité temporelle moyenne de la recherche d’une clé dans un dictionnaire Python ?', a: 'O(1) en temps constant grâce à la table de hachage interne.' },
+                                { q: 'Pourquoi utiliser with open("fichier.csv") as f: plutôt que open() seul ?', a: 'Le gestionnaire de contexte garantit la fermeture automatique du fichier même en cas d’exception.' },
+                                { q: 'Quelle condition est obligatoire pour appliquer la recherche dichotomique sur une liste ?', a: 'La liste doit impérativement être triée au préalable.' }
+                            ],
+                            quiz: [
+                                { q: 'Quelle est la complexité de la recherche dichotomique sur un tableau trié de taille n ?', options: ['O(n)', 'O(n²)', 'O(log n)', 'O(1)'], correct: 2, exp: 'À chaque itération, l’espace de recherche est divisé par 2, ce qui donne O(log₂ n).' },
+                                { q: 'Quelle méthode permet de lire une valeur dans un dictionnaire sans lever KeyError si la clé est absente ?', options: ['dict.find(k)', 'dict.get(k, defaut)', 'dict.fetch(k)', 'dict.pop(k)'], correct: 1, exp: 'dict.get(k, defaut) retourne la valeur par défaut (ou None) si la clé n’existe pas.' },
+                                { q: 'Que produit l’expression [x**2 for x in range(4)] ?', options: ['[1, 4, 9, 16]', '[0, 1, 4, 9]', '[0, 2, 4, 6]', '(0, 1, 4, 9)'], correct: 1, exp: 'range(4) génère 0, 1, 2, 3 dont les carrés sont 0, 1, 4, 9.' }
+                            ]
+                        }
+                    },
+                    {
+                        id: 'web',
+                        shortName: 'Web',
+                        code: 'C14L232',
+                        credits: '3,0 crédits',
+                        title: 'Programmation Internet',
+                        description: 'HTML5 sémantique, CSS Flexbox/Grid, manipulation sécurisée du DOM, événements et requêtes asynchrones Fetch API.',
+                        topics: ['HTML5 Sémantique', 'Flexbox & CSS Grid', 'DOM & Events', 'Fetch API & JSON'],
+                        promos: ['2025-2026', '2024-2025'],
+                        iconColor: 'from-sky-500 to-blue-600',
+                        iconText: '</>',
+                        documents: [
+                            { type: 'Cours', promo: '2025–2026', file: 'Cours01_DOM_Asynchrone.md', size: '3 Ko', title: 'Cours 01 : Manipulation du DOM et Programmation Asynchrone', desc: 'Sélecteurs querySelector, délégation d’événements et promesses async/await.', preview: 'async function chargerDonnees() {\n  const res = await fetch("/api/cours");\n  const data = await res.json();\n  console.log(data);\n}' },
+                            { type: 'TP', promo: '2025–2026', file: 'TP01_Layout_Responsive.html', size: '2 Ko', title: 'TP 01 : Mise en page adaptative avec CSS Grid et Flexbox', desc: 'Création d’une interface moderne responsive sans défilement horizontal.', preview: '.grid-container {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));\n  gap: 1.25rem;\n}' }
+                        ],
+                        aiTools: {
+                            mindmap: [
+                                { branch: 'Structure & Style', nodes: ['Balises sémantiques (<main>, <article>)', 'Modèle de boîte (Box Model)', 'Flexbox (1D) & CSS Grid (2D)'] },
+                                { branch: 'JavaScript & DOM', nodes: ['querySelector / addEventListener', 'Création dynamique d’éléments', 'Stockage localStorage'] },
+                                { branch: 'Réseau & API', nodes: ['Protocole HTTP (GET, POST)', 'Format JSON', 'Fetch API & async/await'] }
+                            ],
+                            flashcards: [
+                                { q: 'Quelle est la différence principale entre Flexbox et CSS Grid ?', a: 'Flexbox gère l’alignement sur une seule dimension (ligne ou colonne), tandis que Grid gère deux dimensions simultanément.' }
+                            ],
+                            quiz: [
+                                { q: 'Quelle méthode JavaScript convertit une chaîne JSON en objet manipulable ?', options: ['JSON.stringify()', 'JSON.parse()', 'JSON.toObject()', 'JSON.decode()'], correct: 1, exp: 'JSON.parse() analyse une chaîne JSON et construit l’objet JavaScript correspondant.' }
+                            ]
+                        }
+                    },
+                    {
+                        id: 'javase',
+                        shortName: 'JavaSE',
+                        code: 'C14L232',
+                        credits: '3,0 crédits',
+                        title: 'Programmation JavaSE',
+                        description: 'Classes, encapsulation, héritage, polymorphisme, interfaces, collections Java SE et gestion des exceptions.',
+                        topics: ['POO & Encapsulation', 'Héritage & Polymorphisme', 'Interfaces', 'Collections & Exceptions'],
+                        promos: ['2025-2026', '2024-2025'],
+                        iconColor: 'from-orange-500 to-amber-600',
+                        iconText: 'Java',
+                        documents: [
+                            { type: 'Cours', promo: '2025–2026', file: 'Cours01_POO_JavaSE.java', size: '4 Ko', title: 'Cours 01 : Piliers de la POO, Classes Abstraites et Interfaces', desc: 'Conception orientée objet, redéfinition @Override et liaison dynamique.', preview: 'public interface Evaluable {\n    double calculerMoyenne();\n}\n\npublic class Etudiant implements Evaluable {\n    @Override\n    public double calculerMoyenne() { return 15.5; }\n}' },
+                            { type: 'TD', promo: '2024–2025', file: 'TD02_Collections_Map.java', size: '3 Ko', title: 'TD 02 : List, Set et Map dans l’API Java Collections', desc: 'Utilisation de ArrayList, HashSet et HashMap avec les génériques.', preview: 'Map<String, Double> notes = new HashMap<>();\nnotes.put("DA2I-01", 16.5);' }
+                        ],
+                        aiTools: {
+                            mindmap: [
+                                { branch: 'Piliers de la POO', nodes: ['Encapsulation (private/getters)', 'Héritage (extends)', 'Polymorphisme & Liaison dynamique'] },
+                                { branch: 'Abstraction', nodes: ['Classes abstraites', 'Interfaces & Méthodes default', 'Génériques <T>'] },
+                                { branch: 'Collections & Erreurs', nodes: ['List, Set, Map', 'Exceptions vérifiées vs Runtime', 'Blocs try-catch-finally'] }
+                            ],
+                            flashcards: [
+                                { q: 'Une classe Java peut-elle hériter de plusieurs classes mères ?', a: 'Non, Java n’autorise pas l’héritage multiple de classes, mais une classe peut implémenter plusieurs interfaces.' }
+                            ],
+                            quiz: [
+                                { q: 'Quel mot-clé empêche une classe Java d’être héritée ?', options: ['static', 'abstract', 'final', 'private'], correct: 2, exp: 'Une classe déclarée final ne peut pas avoir de sous-classes.' }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                code: 'C14L233',
+                title: 'Données & Théorie des Langages',
+                courses: [
+                    {
+                        id: 'bdd',
+                        shortName: 'SQL / BDD',
+                        code: 'C14L233',
+                        credits: '3,0 crédits',
+                        title: 'Bases de Données Relationnelles',
+                        description: 'Modèle entité-association, modèle relationnel, formes normales (1NF à 3NF), algèbre relationnelle et requêtes SQL avancées.',
+                        topics: ['Modèle E/A', 'Normalisation 3NF', 'Algèbre Relationnelle', 'SQL & Jointures'],
+                        promos: ['2025-2026', '2024-2025'],
+                        iconColor: 'from-emerald-600 to-teal-600',
+                        iconText: 'SQL',
+                        documents: [
+                            { type: 'Cours', promo: '2025–2026', file: 'Cours01_SQL_Jointures.sql', size: '3 Ko', title: 'Cours 01 : Jointures, Agrégations GROUP BY et Sous-requêtes', desc: 'Maîtrise de INNER JOIN, LEFT JOIN, HAVING et fonctions d’agrégation.', preview: 'SELECT m.code_module, COUNT(e.id) AS total_etudiants\nFROM Modules m\nLEFT JOIN Inscriptions e ON m.id = e.module_id\nGROUP BY m.code_module\nHAVING COUNT(e.id) > 10;' }
+                        ],
+                        aiTools: {
+                            mindmap: [
+                                { branch: 'Conception & Modélisation', nodes: ['Diagramme Entité-Association', 'Clés primaires & étrangères', 'Formes normales 1NF, 2NF, 3NF'] },
+                                { branch: 'Langage SQL', nodes: ['DDL (CREATE, ALTER)', 'DML (SELECT, INSERT, UPDATE)', 'Jointures INNER / LEFT / RIGHT'] },
+                                { branch: 'Agrégation & Contraintes', nodes: ['GROUP BY & HAVING', 'Fonctions COUNT, SUM, AVG', 'Intégrité référentielle'] }
+                            ],
+                            flashcards: [
+                                { q: 'Quelle est la différence entre WHERE et HAVING en SQL ?', a: 'WHERE filtre les lignes avant le regroupement, tandis que HAVING filtre les groupes après GROUP BY.' }
+                            ],
+                            quiz: [
+                                { q: 'Quelle clause SQL permet d’éliminer les lignes en double dans le résultat d’un SELECT ?', options: ['UNIQUE', 'DISTINCT', 'DIFFERENT', 'GROUP'], correct: 1, exp: 'SELECT DISTINCT retourne uniquement les valeurs distinctes.' }
+                            ]
+                        }
+                    },
+                    {
+                        id: 'langages',
+                        shortName: 'Automates',
+                        code: 'C14L233',
+                        credits: '3,0 crédits',
+                        title: 'Théorie des Langages & Automates',
+                        description: 'Automates finis déterministes (AFD) et non déterministes (AFN), déterminisation, minimisation, expressions régulières et grammaires.',
+                        topics: ['AFD & AFN', 'Déterminisation', 'Expressions Régulières', 'Grammaires Hors-Contexte'],
+                        promos: ['2025-2026'],
+                        iconColor: 'from-violet-600 to-purple-700',
+                        iconText: 'Σ*',
+                        documents: [
+                            { type: 'TD', promo: '2025–2026', file: 'TD01_Automates_Determinisation.pdf', size: '5 Ko', title: 'TD 01 : Construction d’AFD et Algorithme des sous-ensembles', desc: 'Passage d’une expression régulière à un automate fini déterministe complet.', preview: 'Alphabet Σ = {a, b}\nLangage L = (a|b)*abb\nÉtats : {q0}, {q0,q1}, {q0,q2}, {q0,q3}' }
+                        ],
+                        aiTools: {
+                            mindmap: [
+                                { branch: 'Langages Réguliers', nodes: ['Expressions régulières (Regex)', 'Automates Finis Déterministes (AFD)', 'Automates Non Déterministes (AFN)'] },
+                                { branch: 'Transformations', nodes: ['Élimination des ε-transitions', 'Déterminisation (Sous-ensembles)', 'Minimisation de Moore / Hopcroft'] },
+                                { branch: 'Grammaires', nodes: ['Hiérarchie de Chomsky', 'Grammaires hors-contexte (Type 2)', 'Arbres de dérivation'] }
+                            ],
+                            flashcards: [
+                                { q: 'Qu’est-ce qui caractérise un Automate Fini Déterministe (AFD) ?', a: 'Il possède un seul état initial, aucune ε-transition, et pour chaque état et symbole il existe au plus une transition.' }
+                            ],
+                            quiz: [
+                                { q: 'Quel théorème établit l’équivalence entre les langages reconnus par automates finis et les expressions régulières ?', options: ['Théorème de Kleene', 'Théorème de Cook', 'Lemme de Pumping', 'Théorème de Rice'], correct: 0, exp: 'Le théorème de Kleene prouve que les langages rationnels sont exactement ceux reconnus par les automates finis.' }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ];
+
+        // 3. متغيرات الحالة الحالية للتطبيق
+        let currentLang = 'ar';
+        let currentCourse = null;
+        let currentDocType = 'all';
+        let currentAiTab = 'mindmap';
+        let flashcardIndex = 0;
+        let flashcardFlipped = false;
+        let quizIndex = 0;
+        let quizScore = 0;
+        let quizSelectedOption = null;
+        let quizAnswered = false;
+        let isFabMenuOpen = false;
+
+        // 4. تهيئة التطبيق عند التحميل
+        document.addEventListener('DOMContentLoaded', () => {
+            renderHomeModules();
+            populateUploadCourses();
+            updateLanguageUI();
+
+            // مستمعو البحث في الصفحة الرئيسية
+            document.getElementById('courseSearch').addEventListener('input', filterHomeCourses);
+            document.getElementById('promoFilter').addEventListener('change', filterHomeCourses);
+
+            // مستمعو البحث داخل صفحة المادة
+            document.getElementById('docSearchInput').addEventListener('input', renderSubjectDocuments);
+            document.getElementById('docPromoFilter').addEventListener('change', renderSubjectDocuments);
+
+            // إغلاق قائمة الزر العائم عند النقر خارجها
+            document.addEventListener('click', (e) => {
+                const wrapper = document.getElementById('smartFabWrapper');
+                if (isFabMenuOpen && wrapper && !wrapper.contains(e.target)) {
+                    toggleSmartFabMenu(false);
+                }
+            });
+        });
+
+        // 5. تبديل اللغة (العربية RTL / الفرنسية LTR) وضبط موضع الزر العائم
+        function setLanguage(lang) {
+            currentLang = lang;
+            const htmlEl = document.documentElement;
+            htmlEl.setAttribute('lang', lang);
+            htmlEl.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+
+            // تحديث مظهر أزرار تبديل اللغة في الشريط العلوي
+            const btnAr = document.getElementById('langBtnAr');
+            const btnFr = document.getElementById('langBtnFr');
+            if (lang === 'ar') {
+                btnAr.className = 'px-3 sm:px-3.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer bg-white text-slate-900 shadow-xs';
+                btnFr.className = 'font-fr px-3 sm:px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer text-slate-600 hover:text-slate-900';
+            } else {
+                btnFr.className = 'font-fr px-3 sm:px-3.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer bg-white text-slate-900 shadow-xs';
+                btnAr.className = 'px-3 sm:px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer text-slate-600 hover:text-slate-900';
+            }
+
+            // ضبط موضع الزر المربع العائم حسب اللغة (يسار للعربية، يمين للفرنسية)
+            const fabWrapper = document.getElementById('smartFabWrapper');
+            const toastBox = document.getElementById('toastBox');
+            if (lang === 'ar') {
+                fabWrapper.classList.remove('right-6', 'items-end');
+                fabWrapper.classList.add('left-6', 'items-start');
+                toastBox.classList.remove('left-6');
+                toastBox.classList.add('right-6');
+            } else {
+                fabWrapper.classList.remove('left-6', 'items-start');
+                fabWrapper.classList.add('right-6', 'items-end');
+                toastBox.classList.remove('right-6');
+                toastBox.classList.add('left-6');
+            }
+
+            updateLanguageUI();
+            renderHomeModules();
+            filterHomeCourses();
+
+            if (currentCourse) {
+                renderSubjectTabs();
+                renderSubjectDocuments();
+                if (!document.getElementById('aiWorkspaceModal').classList.contains('hidden')) {
+                    renderAiModalContent();
+                }
+            }
+        }
+
+        function updateLanguageUI() {
+            const dict = i18n[currentLang];
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.getAttribute('data-i18n');
+                if (dict[key]) el.textContent = dict[key];
+            });
+
+            document.getElementById('brandSubtitle').textContent = dict.brandSubtitle;
+            document.getElementById('universityNotice').textContent = dict.universityNotice;
+            document.getElementById('courseSearch').placeholder = dict.searchCoursePlaceholder;
+            document.getElementById('docSearchInput').placeholder = dict.searchDocPlaceholder;
+            document.getElementById('backArrowIcon').textContent = currentLang === 'ar' ? '→' : '←';
+        }
+
+        // 6. توليد بطاقات المواد في الصفحة الرئيسية
+        function renderHomeModules() {
+            const container = document.getElementById('modulesContainer');
+            const dict = i18n[currentLang];
+            const arrowChar = currentLang === 'ar' ? '←' : '→';
+
+            container.innerHTML = modulesData.map(mod => `
+                <section class="module-section space-y-4" data-module="${mod.code}">
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-1">
+                        <h2 class="font-fr text-[15px] sm:text-base font-bold text-slate-800 flex items-center gap-2.5">
+                            <span class="text-blue-600 font-extrabold tracking-wide bg-blue-50/90 border border-blue-200/70 px-2.5 py-0.5 rounded-lg">Module : ${mod.code}</span>
+                            <span class="text-slate-300">|</span>
+                            <span>${mod.title}</span>
+                        </h2>
+                        <span class="module-count font-fr text-xs font-semibold text-slate-500 bg-white/80 border border-slate-200/80 px-3 py-1 rounded-full shadow-2xs">
+                            ${mod.courses.length} matières
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                        ${mod.courses.map(course => `
+                            <article 
+                                class="course-card rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-ai-card flex flex-col justify-between gap-5 cursor-pointer group"
+                                data-promos="${course.promos.join(' ')}"
+                                onclick="openSubjectView('${course.id}')"
+                            >
+                                <div class="space-y-3.5">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <div class="flex items-center gap-2.5">
+                                            <div class="w-9 h-9 rounded-xl bg-gradient-to-br ${course.iconColor} text-white font-code text-xs font-bold flex items-center justify-center shadow-xs">
+                                                ${course.iconText}
+                                            </div>
+                                            <span class="font-code text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">
+                                                ${course.code}
+                                            </span>
+                                        </div>
+                                        <span class="font-fr text-xs font-medium text-slate-500">
+                                            ${course.credits} · ${course.documents.length} docs
+                                        </span>
+                                    </div>
+
+                                    <h3 class="font-fr text-lg font-bold text-slate-900 group-hover:text-blue-600 transition-colors leading-snug">
+                                        ${course.title}
+                                    </h3>
+
+                                    <p class="font-fr text-[13.5px] text-slate-500 leading-relaxed line-clamp-2">
+                                        ${course.description}
+                                    </p>
+                                </div>
+
+                                <div class="pt-3.5 border-t border-slate-100 flex items-center justify-between text-blue-600 font-bold text-[13.5px]">
+                                    <span>${dict.viewFilesBtn}</span>
+                                    <span class="text-base leading-none transition-transform duration-200 group-hover:translate-x-${currentLang === 'ar' ? '[-4px]' : '[4px]'}">${arrowChar}</span>
+                                </div>
+                            </article>
+                        `).join('')}
+                    </div>
+                </section>
+            `).join('');
+        }
+
+        // 7. تصفية المواد في الصفحة الرئيسية
+        function filterHomeCourses() {
+            const query = document.getElementById('courseSearch').value.trim().toLowerCase();
+            const promo = document.getElementById('promoFilter').value;
+            const clearBtn = document.getElementById('clearSearchBtn');
+            const sections = document.querySelectorAll('.module-section');
+            let totalVisible = 0;
+
+            clearBtn.classList.toggle('hidden', query.length === 0);
+
+            sections.forEach(sec => {
+                const cards = sec.querySelectorAll('.course-card');
+                const badge = sec.querySelector('.module-count');
+                let visibleCount = 0;
+
+                cards.forEach(card => {
+                    const text = card.innerText.toLowerCase();
+                    const promos = card.getAttribute('data-promos') || '';
+                    const matchText = query === '' || text.includes(query);
+                    const matchPromo = promo === 'all' || promos.includes(promo);
+
+                    if (matchText && matchPromo) {
+                        card.style.display = 'flex';
+                        visibleCount++;
+                        totalVisible++;
+                    } else {
+                        card.style.display = 'none';
+                    }
+                });
+
+                sec.style.display = visibleCount === 0 ? 'none' : 'block';
+                if (badge) badge.textContent = `${visibleCount} ${visibleCount === 1 ? 'matière' : 'matières'}`;
+            });
+
+            document.getElementById('homeEmptyState').classList.toggle('hidden', totalVisible > 0);
+        }
+
+        function clearHomeSearch() {
+            document.getElementById('courseSearch').value = '';
+            document.getElementById('promoFilter').value = 'all';
+            filterHomeCourses();
+        }
+
+        // 8. الانتقال إلى صفحة أرشيف المادة وإظهار الزر المربع العائم
+        function openSubjectView(courseId) {
+            let foundCourse = null;
+            let parentModule = null;
+
+            for (const mod of modulesData) {
+                const c = mod.courses.find(item => item.id === courseId);
+                if (c) {
+                    foundCourse = c;
+                    parentModule = mod;
+                    break;
+                }
+            }
+            if (!foundCourse) return;
+
+            currentCourse = foundCourse;
+            currentDocType = 'all';
+            document.getElementById('docSearchInput').value = '';
+            document.getElementById('docPromoFilter').value = 'all';
+
+            // تعبئة بيانات رأس المادة
+            document.getElementById('subjectModuleCode').textContent = `Module ${foundCourse.code}`;
+            document.getElementById('subjectCredits').textContent = foundCourse.credits;
+            document.getElementById('subjectModuleName').textContent = parentModule.title;
+            document.getElementById('subjectTitle').textContent = foundCourse.title;
+            document.getElementById('subjectDescription').textContent = foundCourse.description;
+            document.getElementById('fabSubjectTag').textContent = foundCourse.shortName;
+
+            // تعبئة وسوم المواضيع
+            document.getElementById('subjectTopicsList').innerHTML = foundCourse.topics.map(t => `
+                <span class="text-xs font-medium text-slate-600 bg-slate-100/90 border border-slate-200/80 px-3 py-1 rounded-full">
+                    ${t}
+                </span>
+            `).join('');
+
+            renderSubjectTabs();
+            renderSubjectDocuments();
+
+            // تبديل العرض وإظهار الزر المربع العائم
+            document.getElementById('homeView').classList.add('hidden');
+            document.getElementById('subjectView').classList.remove('hidden');
+            document.getElementById('smartFabWrapper').classList.remove('hidden');
+            toggleSmartFabMenu(false);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function navigateToHome() {
+            currentCourse = null;
+            document.getElementById('subjectView').classList.add('hidden');
+            document.getElementById('smartFabWrapper').classList.add('hidden');
+            document.getElementById('homeView').classList.remove('hidden');
+            toggleSmartFabMenu(false);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // 9. تبويبات وملفات المادة
+        function renderSubjectTabs() {
+            if (!currentCourse) return;
+            const docs = currentCourse.documents;
+            const types = ['all', 'Cours', 'TD', 'TP', 'Examens'];
+            const allLabel = i18n[currentLang].allDocsTab;
+
+            document.getElementById('docTypeTabs').innerHTML = types.map(type => {
+                const count = type === 'all' ? docs.length : docs.filter(d => d.type === type).length;
+                const label = type === 'all' ? `${allLabel} ${count}` : `${count} ${type}`;
+                const active = currentDocType === type;
+                return `
+                    <button 
+                        type="button"
+                        onclick="setDocTypeFilter('${type}')"
+                        class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                            active ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                        }"
+                    >
+                        ${label}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function setDocTypeFilter(type) {
+            currentDocType = type;
+            renderSubjectTabs();
+            renderSubjectDocuments();
+        }
+
+        function renderSubjectDocuments() {
+            if (!currentCourse) return;
+            const query = document.getElementById('docSearchInput').value.trim().toLowerCase();
+            const promo = document.getElementById('docPromoFilter').value;
+            const dict = i18n[currentLang];
+
+            const filtered = currentCourse.documents.filter(doc => {
+                const matchType = currentDocType === 'all' || doc.type === currentDocType;
+                const normalizedPromo = doc.promo.replace('–', '-');
+                const matchPromo = promo === 'all' || normalizedPromo === promo;
+                const matchQuery = query === '' || 
+                    doc.title.toLowerCase().includes(query) || 
+                    doc.file.toLowerCase().includes(query) || 
+                    doc.desc.toLowerCase().includes(query);
+                return matchType && matchPromo && matchQuery;
+            });
+
+            const container = document.getElementById('documentsListContainer');
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white/90 rounded-2xl border border-slate-200/80 p-8 text-center text-sm text-slate-500">
+                        ${currentLang === 'ar' ? 'لا توجد ملفات مطابقة لمعايير البحث الحالية.' : 'Aucun document ne correspond à votre recherche.'}
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = filtered.map((doc, idx) => `
+                <div class="bg-white/95 hover:bg-white rounded-2xl border border-slate-200/90 hover:border-blue-300 p-5 sm:p-6 shadow-ai-card transition-all flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                    <div class="space-y-1.5 flex-1">
+                        <div class="font-code flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                            <span class="font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">${doc.type}</span>
+                            <span>·</span>
+                            <span>Promo ${doc.promo}</span>
+                            <span>·</span>
+                            <span class="text-slate-700 font-medium">${doc.file}</span>
+                            <span>·</span>
+                            <span>${doc.size}</span>
+                        </div>
+
+                        <h3 class="font-fr text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-blue-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                            <span>${doc.title}</span>
+                        </h3>
+
+                        <p class="font-fr text-xs sm:text-[13.5px] text-slate-500 leading-relaxed">
+                            ${doc.desc}
+                        </p>
+                    </div>
+
+                    <div class="flex items-center gap-2.5 shrink-0 w-full md:w-auto justify-end pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
+                        <button 
+                            type="button"
+                            onclick="openDocReader(${idx})"
+                            class="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
+                        >
+                            <svg class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                            </svg>
+                            <span>${dict.readHereBtn}</span>
+                        </button>
+
+                        <button 
+                            type="button"
+                            onclick="triggerDownload('${doc.file}')"
+                            class="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl shadow-xs shadow-blue-600/20 transition-all cursor-pointer"
+                        >
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                            </svg>
+                            <span>${dict.downloadBtn}</span>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 10. التحكم في الزر العائم المربع (Squircle FAB)
+        function toggleSmartFabMenu(forceState) {
+            isFabMenuOpen = typeof forceState === 'boolean' ? forceState : !isFabMenuOpen;
+            const menu = document.getElementById('smartFabMenu');
+            const sparkleIcon = document.getElementById('fabSparkleIcon');
+            const closeIcon = document.getElementById('fabCloseIcon');
+
+            menu.classList.toggle('hidden', !isFabMenuOpen);
+            sparkleIcon.classList.toggle('hidden', isFabMenuOpen);
+            closeIcon.classList.toggle('hidden', !isFabMenuOpen);
+        }
+
+        // 11. فتح النافذة التفاعلية لأدوات المادة (الخريطة الذهنية / بطاقات المراجعة / اختبرني)
+        function openAiTool(toolKey) {
+            if (!currentCourse) return;
+            toggleSmartFabMenu(false);
+
+            // إعادة ضبط حالات التفاعل
+            flashcardIndex = 0;
+            flashcardFlipped = false;
+            quizIndex = 0;
+            quizScore = 0;
+            quizSelectedOption = null;
+            quizAnswered = false;
+
+            document.getElementById('aiModalSubjectBadge').textContent = currentCourse.title;
+            document.getElementById('aiModalSubtitle').textContent = i18n[currentLang].aiModalSubtitle;
+            document.getElementById('aiWorkspaceModal').classList.remove('hidden');
+
+            switchAiTab(toolKey);
+        }
+
+        function switchAiTab(toolKey) {
+            currentAiTab = toolKey;
+            const dict = i18n[currentLang];
+
+            const titles = {
+                mindmap: dict.toolMindmap,
+                flashcards: dict.toolFlashcards,
+                quiz: dict.toolQuiz
+            };
+            document.getElementById('aiModalTitle').textContent = titles[toolKey];
+
+            // تحديث حالة الأزرار النشطة
+            ['mindmap', 'flashcards', 'quiz'].forEach(k => {
+                const deskBtn = document.getElementById(`tabBtn${k.charAt(0).toUpperCase() + k.slice(1)}`);
+                const mobBtn = document.getElementById(`mobTab${k.charAt(0).toUpperCase() + k.slice(1)}`);
+                const activeClasses = 'bg-white text-blue-600 shadow-xs';
+                const inactiveClasses = 'text-slate-600 hover:text-slate-900';
+
+                if (deskBtn) deskBtn.className = `px-3 py-1.5 rounded-lg transition-all cursor-pointer ${k === toolKey ? activeClasses : inactiveClasses}`;
+                if (mobBtn) mobBtn.className = `px-3 py-1.5 rounded-lg transition-all cursor-pointer ${k === toolKey ? activeClasses : inactiveClasses}`;
+            });
+
+            renderAiModalContent();
+        }
+
+        function closeAiModal() {
+            document.getElementById('aiWorkspaceModal').classList.add('hidden');
+        }
+
+        function renderAiModalContent() {
+            if (!currentCourse) return;
+            const body = document.getElementById('aiModalBody');
+            const tools = currentCourse.aiTools;
+            const dict = i18n[currentLang];
+
+            // أ) الخريطة الذهنية التفاعلية
+            if (currentAiTab === 'mindmap') {
+                body.innerHTML = `
+                    <div class="space-y-6">
+                        <!-- العقدة المركزية للمادة -->
+                        <div class="flex justify-center">
+                            <div class="font-fr px-6 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-extrabold text-base sm:text-lg shadow-lg shadow-blue-600/20 border border-white/20">
+                                ${currentCourse.title}
+                            </div>
+                        </div>
+
+                        <!-- الفروع الرئيسية للمادة -->
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            ${tools.mindmap.map((item, idx) => `
+                                <div class="bg-white rounded-2xl border border-blue-100 p-4 shadow-xs space-y-3">
+                                    <div class="flex items-center gap-2">
+                                        <span class="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 font-code text-xs font-bold flex items-center justify-center">${idx + 1}</span>
+                                        <h4 class="font-fr text-sm font-bold text-slate-900">${item.branch}</h4>
+                                    </div>
+                                    <ul class="space-y-2">
+                                        ${item.nodes.map(node => `
+                                            <li class="font-fr text-xs text-slate-600 bg-slate-50 hover:bg-blue-50/70 border border-slate-200/70 rounded-xl px-3 py-2 flex items-center gap-2 transition-colors">
+                                                <span class="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0"></span>
+                                                <span>${node}</span>
+                                            </li>
+                                        `).join('')}
+                                    </ul>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            // ب) بطاقات المراجعة التفاعلية (3D Flip Flashcards)
+            else if (currentAiTab === 'flashcards') {
+                const cards = tools.flashcards;
+                const card = cards[flashcardIndex];
+
+                body.innerHTML = `
+                    <div class="max-w-xl mx-auto space-y-5">
+                        <div class="flex items-center justify-between text-xs font-bold text-slate-500">
+                            <span class="font-code bg-white border border-slate-200 px-3 py-1 rounded-full">${flashcardIndex + 1} / ${cards.length}</span>
+                            <span>${dict.flipCardHint}</span>
+                        </div>
+
+                        <!-- البطاقة القابلة للقلب -->
+                        <div class="perspective-1000 h-60 sm:h-64 cursor-pointer" onclick="toggleFlashcardFlip()">
+                            <div class="flip-card-inner ${flashcardFlipped ? 'is-flipped' : ''}">
+                                <!-- الوجه الأمامي: السؤال -->
+                                <div class="flip-card-front bg-white rounded-3xl border-2 border-blue-100 p-6 sm:p-8 shadow-ai-card flex flex-col items-center justify-center text-center gap-3">
+                                    <span class="font-code text-[11px] font-bold uppercase tracking-wider text-blue-600 bg-blue-50 px-3 py-1 rounded-full">Question</span>
+                                    <p class="font-fr text-base sm:text-lg font-bold text-slate-900 leading-relaxed">${card.q}</p>
+                                </div>
+
+                                <!-- الوجه الخلفي: الإجابة -->
+                                <div class="flip-card-back bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-3xl p-6 sm:p-8 shadow-xl flex flex-col items-center justify-center text-center gap-3">
+                                    <span class="font-code text-[11px] font-bold uppercase tracking-wider text-blue-100 bg-white/15 px-3 py-1 rounded-full">Réponse</span>
+                                    <p class="font-fr text-sm sm:text-base font-medium leading-relaxed">${card.a}</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- أزرار التنقل بين البطاقات -->
+                        <div class="flex items-center justify-between gap-3 pt-2">
+                            <button type="button" onclick="prevFlashcard()" class="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-sm font-bold text-slate-700 transition-colors cursor-pointer">
+                                ${dict.prevCard}
+                            </button>
+                            <button type="button" onclick="toggleFlashcardFlip()" class="px-5 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-sm font-bold transition-colors cursor-pointer">
+                                ↻ Flip
+                            </button>
+                            <button type="button" onclick="nextFlashcard()" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-xs transition-colors cursor-pointer">
+                                ${dict.nextCard}
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // ج) الاختبار التفاعلي (Quiz)
+            else if (currentAiTab === 'quiz') {
+                const questions = tools.quiz;
+
+                if (quizIndex >= questions.length) {
+                    body.innerHTML = `
+                        <div class="max-w-md mx-auto bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-4 shadow-ai-card">
+                            <div class="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 font-code text-2xl font-extrabold flex items-center justify-center mx-auto">
+                                ${quizScore}/${questions.length}
+                            </div>
+                            <h4 class="text-lg font-extrabold text-slate-900">${dict.quizScoreTitle}</h4>
+                            <p class="font-fr text-sm text-slate-500">${currentCourse.title}</p>
+                            <button type="button" onclick="restartQuiz()" class="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-sm cursor-pointer">
+                                ${dict.quizRestartBtn}
+                            </button>
+                        </div>
+                    `;
+                    return;
+                }
+
+                const qObj = questions[quizIndex];
+                body.innerHTML = `
+                    <div class="max-w-xl mx-auto space-y-5">
+                        <div class="flex items-center justify-between text-xs font-bold text-slate-500">
+                            <span class="font-code bg-white border border-slate-200 px-3 py-1 rounded-full">Question ${quizIndex + 1} / ${questions.length}</span>
+                            <span class="font-code text-blue-600">Score: ${quizScore}</span>
+                        </div>
+
+                        <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-4">
+                            <h4 class="font-fr text-base font-bold text-slate-900 leading-relaxed">${qObj.q}</h4>
+
+                            <div class="space-y-2.5">
+                                ${qObj.options.map((opt, idx) => {
+                                    let btnStyle = 'bg-slate-50 hover:bg-blue-50/70 border-slate-200 text-slate-800';
+                                    if (quizAnswered) {
+                                        if (idx === qObj.correct) btnStyle = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-bold';
+                                        else if (idx === quizSelectedOption) btnStyle = 'bg-rose-50 border-rose-400 text-rose-900';
+                                    } else if (quizSelectedOption === idx) {
+                                        btnStyle = 'bg-blue-50 border-blue-500 text-blue-900 font-bold';
+                                    }
+
+                                    return `
+                                        <button type="button" onclick="selectQuizOption(${idx})" class="font-fr w-full text-left px-4 py-3 rounded-xl border text-sm transition-all flex items-center justify-between cursor-pointer ${btnStyle}">
+                                            <span>${opt}</span>
+                                            ${quizAnswered && idx === qObj.correct ? '<span class="text-emerald-600 font-bold">✓</span>' : ''}
+                                        </button>
+                                    `;
+                                }).join('')}
+                            </div>
+
+                            ${quizAnswered ? `
+                                <div class="p-3.5 rounded-xl bg-blue-50/80 border border-blue-200/80 font-fr text-xs text-blue-900 leading-relaxed">
+                                    <strong>Explication :</strong> ${qObj.exp}
+                                </div>
+                            ` : ''}
+                        </div>
+
+                        <div class="flex justify-end">
+                            ${!quizAnswered ? `
+                                <button type="button" onclick="submitQuizAnswer()" ${quizSelectedOption === null ? 'disabled' : ''} class="px-5 py-2.5 rounded-xl text-sm font-bold text-white transition-all ${quizSelectedOption === null ? 'bg-slate-300 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 cursor-pointer shadow-xs'}">
+                                    ${dict.quizCheckBtn}
+                                </button>
+                            ` : `
+                                <button type="button" onclick="nextQuizQuestion()" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-xs cursor-pointer">
+                                    ${dict.quizNextBtn}
+                                </button>
+                            `}
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        // دوال التحكم ببطاقات المراجعة والاختبار
+        function toggleFlashcardFlip() {
+            flashcardFlipped = !flashcardFlipped;
+            renderAiModalContent();
+        }
+        function nextFlashcard() {
+            const len = currentCourse.aiTools.flashcards.length;
+            flashcardIndex = (flashcardIndex + 1) % len;
+            flashcardFlipped = false;
+            renderAiModalContent();
+        }
+        function prevFlashcard() {
+            const len = currentCourse.aiTools.flashcards.length;
+            flashcardIndex = (flashcardIndex - 1 + len) % len;
+            flashcardFlipped = false;
+            renderAiModalContent();
+        }
+        function selectQuizOption(idx) {
+            if (quizAnswered) return;
+            quizSelectedOption = idx;
+            renderAiModalContent();
+        }
+        function submitQuizAnswer() {
+            if (quizSelectedOption === null || quizAnswered) return;
+            quizAnswered = true;
+            if (quizSelectedOption === currentCourse.aiTools.quiz[quizIndex].correct) {
+                quizScore++;
+            }
+            renderAiModalContent();
+        }
+        function nextQuizQuestion() {
+            quizIndex++;
+            quizSelectedOption = null;
+            quizAnswered = false;
+            renderAiModalContent();
+        }
+        function restartQuiz() {
+            quizIndex = 0;
+            quizScore = 0;
+            quizSelectedOption = null;
+            quizAnswered = false;
+            renderAiModalContent();
+        }
+
+        // 12. قارئ الملفات ونافذة الرفع والإشعارات
+        function openDocReader(docIndex) {
+            if (!currentCourse) return;
+            const doc = currentCourse.documents[docIndex];
+            if (!doc) return;
+
+            document.getElementById('readerDocBadge').textContent = `${doc.type} · Promo ${doc.promo}`;
+            document.getElementById('readerDocTitle').textContent = doc.title;
+            document.getElementById('readerDocSummary').textContent = doc.desc;
+            document.getElementById('readerFileName').textContent = doc.file;
+            document.getElementById('readerCodeContent').textContent = doc.preview;
+            document.getElementById('readerDownloadBtn').onclick = () => triggerDownload(doc.file);
+            document.getElementById('docReaderModal').classList.remove('hidden');
+        }
+
+        function closeDocReader() {
+            document.getElementById('docReaderModal').classList.add('hidden');
+        }
+
+        function triggerDownload(fileName) {
+            showToast(`${i18n[currentLang].toastDownloading} ${fileName}`);
+        }
+
+        function populateUploadCourses() {
+            const select = document.getElementById('uploadCourseSelect');
+            select.innerHTML = modulesData.flatMap(m => 
+                m.courses.map(c => `<option value="${c.id}">${c.code} - ${c.title}</option>`)
+            ).join('');
+        }
+
+        function openUploadModal() {
+            if (currentCourse) {
+                document.getElementById('uploadCourseSelect').value = currentCourse.id;
+            }
+            document.getElementById('uploadModal').classList.remove('hidden');
+        }
+
+        function closeUploadModal() {
+            document.getElementById('uploadModal').classList.add('hidden');
+        }
+
+        function handleUploadSubmit(e) {
+            e.preventDefault();
+            closeUploadModal();
+            showToast(i18n[currentLang].toastUploadSuccess);
+        }
+
+        let toastTimeout;
+        function showToast(msg) {
+            const box = document.getElementById('toastBox');
+            document.getElementById('toastText').textContent = msg;
+            box.classList.remove('opacity-0', 'translate-y-3');
+            box.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                box.classList.remove('opacity-100', 'translate-y-0');
+                box.classList.add('opacity-0', 'translate-y-3');
+            }, 3200);
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,174 @@
+export type UiLang = 'ar' | 'fr';
+
+export type MaterialCategory = 'cours' | 'td' | 'devoir' | 'examen';
+
+export type MaterialFileType = 'markdown' | 'code' | 'text' | 'pdf';
+
+export type ProgrammingLang =
+  | 'python'
+  | 'java'
+  | 'javascript'
+  | 'sql'
+  | 'bash'
+  | 'c'
+  | 'logic'
+  | 'text';
+
+export type MaterialVisibility = 'cohort' | 'private';
+
+export type ModuleGroupCode = 'C14L231' | 'C14L232' | 'C14L233' | 'C14L234';
+
+export interface AcademicModule {
+  id: string;
+  moduleGroup: ModuleGroupCode;
+  moduleGroupTitleFr: string;
+  credits: string;
+  code: string;
+  titleFr: string;
+  semesterFr: string;
+  programmingLang: ProgrammingLang;
+  descriptionFr: string;
+  topicsFr: string[];
+}
+
+export interface CohortMaterial {
+  id: string;
+  moduleId: string;
+  title: string;
+  category: MaterialCategory;
+  cohortYear: string;
+  fileType: MaterialFileType;
+  fileName: string;
+  content: string;
+  pdfUrl?: string;
+  fileSizeBytes?: number;
+  pageCount?: number;
+  summaryFr: string;
+  ownerId: string;
+  ownerName: string;
+  visibility: MaterialVisibility;
+  isSeed?: boolean;
+  createdAtMs: number;
+}
+
+export interface MindMapSubtopic {
+  id: string;
+  label: string;
+  note: string;
+  example?: string;
+}
+
+export interface MindMapBranch {
+  id: string;
+  label: string;
+  note: string;
+  sourceRef: string;
+  subtopics: MindMapSubtopic[];
+}
+
+export interface MindMapData {
+  moduleId: string;
+  rootLabel: string;
+  rootNote: string;
+  branches: MindMapBranch[];
+  generatedByAi?: boolean;
+  sourceKind?: 'cours' | 'td';
+  sourceTitles?: string[];
+}
+
+export interface FlashcardItem {
+  id: string;
+  frontFr: string;
+  backAr: string;
+  backFr: string;
+  codeSnippet?: string;
+  sourceRef: string;
+}
+
+export interface CodeChallenge {
+  id: string;
+  kind: 'fill_blanks' | 'bug_fix';
+  moduleId: string;
+  sourceTdTitle: string;
+  languageLabel: string;
+  promptAr: string;
+  promptFr: string;
+  /**
+   * Optional broken snippet shown for reference before fixing in bug_fix mode.
+   */
+  buggyCode?: string;
+  /**
+   * Code template containing placeholders formatted as ___1___, ___2___, etc.
+   */
+  codeTemplate: string;
+  correctTokens: string[];
+  wordBank: string[];
+  explanationAr: string;
+  explanationFr: string;
+}
+
+export interface ModuleProgress {
+  masteredCardIds: string[];
+  solvedChallengeIds: string[];
+}
+
+export interface StudyNoteItem {
+  id: string;
+  moduleId: string;
+  materialId?: string;
+  materialTitle?: string;
+  title: string;
+  userRawIdeas: string;
+  structuredSummaryFr: string;
+  structuredSummaryAr: string;
+  keyPoints: string[];
+  codeOrFormula?: string;
+  createdAtMs: number;
+}
+
+export type StudyTaskPriority = 'high' | 'medium' | 'normal';
+export type StudyTaskKind = 'cours' | 'td' | 'devoir' | 'examen' | 'revision';
+
+export interface StudyTaskItem {
+  id: string;
+  moduleId: string;
+  title: string;
+  dueDate: string;
+  dueTime?: string;
+  priority: StudyTaskPriority;
+  kind: StudyTaskKind;
+  completed: boolean;
+  createdAtMs: number;
+}
+
+export type PodcastEngine = 'mistral' | 'gemini';
+
+export interface PodcastTurn {
+  id: string;
+  speaker: 'Prof' | 'Etudiant';
+  chapterTitleFr: string;
+  chapterTitleAr: string;
+  textFr: string;
+  textAr: string;
+  slideBulletFr: string;
+  slideBulletAr: string;
+  codeOrFormula?: string;
+}
+
+export interface PodcastEpisode {
+  id: string;
+  moduleId: string;
+  engine: PodcastEngine;
+  modelUsed: string;
+  titleFr: string;
+  titleAr: string;
+  overviewFr: string;
+  overviewAr: string;
+  sourceTitles: string[];
+  turns: PodcastTurn[];
+  keyTakeawaysFr: string[];
+  keyTakeawaysAr: string[];
+  audioUrl?: string;
+  audioModel?: string;
+  createdAtMs: number;
+}

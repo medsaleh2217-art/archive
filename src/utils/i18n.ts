@@ -1,0 +1,603 @@
+import type { MaterialCategory, UiLang } from '../types';
+
+export interface UiDictionary {
+  brandName: string;
+  brandSubtitle: string;
+  navHome: string;
+  navMindMap: string;
+  navFlashcards: string;
+  navTestMe: string;
+  addDocument: string;
+  heroTitlePrefix: string;
+  homeTitle: string;
+  homeSubtitle: string;
+  modulesDirectoryTitle: string;
+  moduleGroupLabel: string;
+  creditLabel: string;
+  openSubjectLabel: string;
+  backToHome: string;
+  backToSubjectFiles: string;
+  studyToolsTrigger: string;
+  studyToolsHint: string;
+  subjectAiHint: string;
+  fabMenuHeader: string;
+  toolMindmapSub: string;
+  toolFlashcardsSub: string;
+  toolTestMeSub: string;
+  footerDesc: string;
+  cohortFilterLabel: string;
+  allCohorts: string;
+  searchPlaceholder: string;
+  searchSubjectsPlaceholder: string;
+  catAll: string;
+  catCours: string;
+  catTd: string;
+  catDevoir: string;
+  catExamen: string;
+  readInApp: string;
+  downloadFile: string;
+  moreActionsAria: string;
+  editFile: string;
+  editModalTitle: string;
+  editSubmit: string;
+  editFilePickerLabel: string;
+  deleteFile: string;
+  deleteFileAriaPrefix: string;
+  deleteConfirmTitle: string;
+  deleteConfirmDesc: string;
+  deleteConfirmAction: string;
+  deleteDeleting: string;
+  deleteError: string;
+  noMaterialsTitle: string;
+  noMaterialsDesc: string;
+  resetFilters: string;
+  closeReader: string;
+  mindMapTitle: string;
+  mindMapGenerateAi: string;
+  mindMapGenerating: string;
+  mindMapHint: string;
+  mindMapExpandAll: string;
+  mindMapCollapseAll: string;
+  flashcardsTitle: string;
+  flashcardsGenerateAi: string;
+  flashcardsGenerating: string;
+  flashcardsFlipHint: string;
+  flashcardsMarkMastered: string;
+  flashcardsReviewAgain: string;
+  flashcardsMasteredBadge: string;
+  flashcardsPrev: string;
+  flashcardsNext: string;
+  testMeTitle: string;
+  testMeModeBlanks: string;
+  testMeModeBugFix: string;
+  testMeGenerateAi: string;
+  testMeGenerating: string;
+  testMeCheckAnswer: string;
+  testMeNextChallenge: string;
+  testMeResetBlank: string;
+  testMeWordBankTitle: string;
+  testMeBuggyReferenceTitle: string;
+  testMeCorrectTitle: string;
+  testMeWrongTitle: string;
+  testMeSourceLabel: string;
+  testMeSolvedStatus: string;
+  testMeTranslateToAr: string;
+  testMeShowFrench: string;
+  uploadModalTitle: string;
+  uploadModuleLabel: string;
+  uploadTitleLabel: string;
+  uploadTitlePlaceholder: string;
+  uploadCategoryLabel: string;
+  uploadCohortLabel: string;
+  uploadFilePickerLabel: string;
+  uploadContentLabel: string;
+  uploadContentPlaceholder: string;
+  uploadSummaryLabel: string;
+  uploadSummaryPlaceholder: string;
+  uploadSubmit: string;
+  uploadSubmitBatchPrefix: string;
+  uploadAddMoreFiles: string;
+  uploadBatchReadyHint: string;
+  uploadBatchValidationError: string;
+  uploadBatchRemoveItem: string;
+  uploadCancel: string;
+  uploadValidationError: string;
+  uploadPdfProcessing: string;
+  uploadPdfReady: string;
+  uploadPdfSizeError: string;
+  uploadPdfTypeError: string;
+  uploadPdfValidationError: string;
+  readerPdfUnavailable: string;
+  archiveStatusLabel: string;
+  frenchCurriculumNotice: string;
+  aiErrorPrefix: string;
+  mindMapEmptyTitle: string;
+  mindMapEmptyDesc: string;
+  mindMapSourceCoursBadge: string;
+  mindMapSourceTdFallbackBadge: string;
+  mindMapReadyPromptTitle: string;
+  mindMapReadyPromptDesc: string;
+  mindMapDownload: string;
+  mindMapZoomIn: string;
+  mindMapZoomOut: string;
+  mindMapResetView: string;
+  testMeEmptyTitle: string;
+  testMeEmptyDesc: string;
+  testMeAddTdCta: string;
+  testMeReadyTitle: string;
+  testMeReadyDesc: string;
+  flashcardsEmptyTitle: string;
+  flashcardsEmptyDesc: string;
+  flashcardsReadyTitle: string;
+  flashcardsReadyDesc: string;
+  postReadPromptTitle: string;
+  postReadPromptDesc: string;
+  postReadIdeasLabel: string;
+  postReadIdeasPlaceholder: string;
+  postReadExtractBtn: string;
+  postReadExtracting: string;
+  postReadAddTaskBtn: string;
+  postReadDismissBtn: string;
+  postReadSavedTitle: string;
+  studyNotesSectionTitle: string;
+  studyNotesEmpty: string;
+  studyNotesDelete: string;
+  navPlanner: string;
+  plannerTitle: string;
+  plannerSubtitle: string;
+  plannerAddTaskTitle: string;
+  plannerTaskTitlePlaceholder: string;
+  plannerTaskDateLabel: string;
+  plannerTaskTimeLabel: string;
+  plannerTaskPriorityLabel: string;
+  plannerTaskKindLabel: string;
+  plannerPriorityHigh: string;
+  plannerPriorityMedium: string;
+  plannerPriorityNormal: string;
+  plannerAddBtn: string;
+  plannerAiSuggestBtn: string;
+  plannerAiSuggesting: string;
+  plannerFilterAll: string;
+  plannerFilterToday: string;
+  plannerFilterPending: string;
+  plannerFilterCompleted: string;
+  plannerEmptyTitle: string;
+  plannerEmptyDesc: string;
+  pomodoroLabel: string;
+  pomodoroStart: string;
+  pomodoroPause: string;
+  pomodoroReset: string;
+  navPodcast: string;
+  toolPodcastSub: string;
+  podcastTitle: string;
+  podcastSubtitle: string;
+  podcastEngineLabel: string;
+  podcastEngineMistral: string;
+  podcastEngineGemini: string;
+  podcastConnectedBadge: string;
+  podcastKeyNeededBadge: string;
+  podcastFocusLabel: string;
+  podcastFocusPlaceholder: string;
+  podcastGenerateBtn: string;
+  podcastGenerating: string;
+  podcastAudioGenerating: string;
+  podcastGenerateAudioBtn: string;
+  podcastBrowserReadBtn: string;
+  podcastStopBrowserReadBtn: string;
+  podcastEmptyTitle: string;
+  podcastEmptyDesc: string;
+  podcastAddFileCta: string;
+  podcastReadyTitle: string;
+  podcastReadyDesc: string;
+  podcastTakeawaysTitle: string;
+  podcastTranscriptTitle: string;
+  podcastDownloadAudio: string;
+  podcastTryGeminiFallback: string;
+}
+
+const AR_DICT: UiDictionary = {
+  brandName: 'DA2I Archive',
+  brandSubtitle: 'المنصة الأكاديمية الذكية',
+  navHome: 'المواد الدراسية',
+  navMindMap: 'الخارطة الذهنية',
+  navFlashcards: 'بطاقات المراجعة',
+  navTestMe: 'اختبرني',
+  addDocument: 'إضافة ملف',
+  heroTitlePrefix: 'مقررات تخصص',
+  homeTitle: 'مقررات تخصص DA2I',
+  homeSubtitle: 'تصفح جميع مواد الدفعة مرتبة حسب الوحدات الجامعية. اختر أي مادة للوصول إلى ملفاتها ثم أدوات المراجعة والاختبار الذكية.',
+  modulesDirectoryTitle: 'الوحدات والمواد (بالفرنسية)',
+  moduleGroupLabel: 'الوحدة',
+  creditLabel: 'الرصيد',
+  openSubjectLabel: 'عرض الملفات',
+  backToHome: 'العودة إلى قائمة المواد',
+  backToSubjectFiles: 'العودة لملفات المادة',
+  studyToolsTrigger: 'اختبرني وأدوات المراجعة',
+  studyToolsHint: 'افتح أدوات الفهم والتدريب المستخرجة من ملفات هذه المادة',
+  subjectAiHint: 'أدوات المراجعة الذكية متاحة أسفل الشاشة',
+  fabMenuHeader: 'أدوات المادة الذكية',
+  toolMindmapSub: 'مخطط مفاهيم المادة',
+  toolFlashcardsSub: 'حفظ سريع وتفاعلي',
+  toolTestMeSub: 'تحديات كود مستنتجة من الـ TD',
+  footerDesc: 'منصة أرشفة ومراجعة مقررات تخصص DA2I',
+  cohortFilterLabel: 'الدفعة / السنة',
+  allCohorts: 'كل الدفعات',
+  searchPlaceholder: 'ابحث في المحاضرات، التمارين (TD) أو الكود...',
+  searchSubjectsPlaceholder: 'ابحث عن مادة (Python, Unix...)',
+  catAll: 'الكل',
+  catCours: 'Cours',
+  catTd: 'TD',
+  catDevoir: 'Devoir',
+  catExamen: 'Examens',
+  readInApp: 'قراءة هنا',
+  downloadFile: 'تنزيل',
+  moreActionsAria: 'خيارات الملف',
+  editFile: 'تعديل',
+  editModalTitle: 'تعديل بيانات الملف',
+  editSubmit: 'حفظ التعديلات',
+  editFilePickerLabel: 'تغيير الملف (اختياري) — PDF أو نص أو كود',
+  deleteFile: 'حذف',
+  deleteFileAriaPrefix: 'حذف الملف',
+  deleteConfirmTitle: 'تأكيد حذف الملف',
+  deleteConfirmDesc: 'سيتم حذف هذا الملف نهائياً من الأرشيف ولن يمكن استرجاعه بعد الحذف.',
+  deleteConfirmAction: 'حذف الملف',
+  deleteDeleting: 'جاري الحذف...',
+  deleteError: 'تعذر حذف الملف، يرجى المحاولة مرة أخرى.',
+  noMaterialsTitle: 'لا توجد ملفات مطابقة لهذا البحث',
+  noMaterialsDesc: 'جرّب تغيير التصنيف أو سنة الدفعة، أو أضف ملفاً جديداً لهذه المادة.',
+  resetFilters: 'إعادة ضبط الفلاتر',
+  closeReader: 'إغلاق القارئ',
+  mindMapTitle: 'الخارطة الذهنية التفاعلية',
+  mindMapGenerateAi: 'توليد خارطة بالذكاء الاصطناعي',
+  mindMapGenerating: 'جاري بناء الخارطة الذهنية...',
+  mindMapHint: 'اضغط على أي عقدة أو فرع لاستعراض التفاصيل والمصدر، أو لتوسيع الفروع بحركة تفاعلية.',
+  mindMapExpandAll: 'توسيع الكل',
+  mindMapCollapseAll: 'طي الكل',
+  flashcardsTitle: 'بطاقات المراجعة',
+  flashcardsGenerateAi: 'توليد بطاقات جديدة من الملفات',
+  flashcardsGenerating: 'جاري إعداد البطاقات...',
+  flashcardsFlipHint: 'اضغط لقلب البطاقة',
+  flashcardsMarkMastered: 'أعرفها جيداً',
+  flashcardsReviewAgain: 'مراجعة لاحقاً',
+  flashcardsMasteredBadge: 'مُتقَن',
+  flashcardsPrev: 'السابق',
+  flashcardsNext: 'التالي',
+  testMeTitle: 'أكمل البرنامج وصحّح الكود',
+  testMeModeBlanks: 'أكمل البرنامج',
+  testMeModeBugFix: 'صحّح الخطأ',
+  testMeGenerateAi: 'تحدٍ جديد من الـ TD',
+  testMeGenerating: 'جاري استنتاج التمرين...',
+  testMeCheckAnswer: 'تحقق',
+  testMeNextChallenge: 'التمرين التالي',
+  testMeResetBlank: 'إعادة',
+  testMeWordBankTitle: 'اختر القطع البرمجية لإكمال الفراغات:',
+  testMeBuggyReferenceTitle: 'الكود الذي يحتوي على الخطأ (للتحليل):',
+  testMeCorrectTitle: 'أحسنت! إجابة صحيحة',
+  testMeWrongTitle: 'تحتاج مراجعة — إليك التفسير:',
+  testMeSourceLabel: 'مستنتج من:',
+  testMeSolvedStatus: 'مكتمل',
+  testMeTranslateToAr: 'ترجمة للعربية',
+  testMeShowFrench: 'الفرنسية (الأصل)',
+  uploadModalTitle: 'إضافة ملف أو تمرين جديد للأرشيف',
+  uploadModuleLabel: 'المادة',
+  uploadTitleLabel: 'عنوان الملف (بالفرنسية)',
+  uploadTitlePlaceholder: 'مثال: TD 04 : Piles et Files en Python',
+  uploadCategoryLabel: 'التصنيف',
+  uploadCohortLabel: 'الدفعة',
+  uploadFilePickerLabel: 'اختيار ملف أو عدة ملفات دفعة واحدة (.pdf, .md, .txt, .py, .java, .sql, .sh, .c)',
+  uploadContentLabel: 'محتوى الدرس أو التمرين',
+  uploadContentPlaceholder: 'الصق نص المحاضرة أو تمرين الـ TD أو الكود هنا...',
+  uploadSummaryLabel: 'ملخص قصير للأفكار الأساسية',
+  uploadSummaryPlaceholder: 'مثال: Exercices sur la récursivité et les piles.',
+  uploadSubmit: 'حفظ في الأرشيف',
+  uploadSubmitBatchPrefix: 'حفظ الملفات',
+  uploadAddMoreFiles: 'إضافة ملفات أخرى',
+  uploadBatchReadyHint: 'ملفات في قائمة الرفع',
+  uploadBatchValidationError: 'يرجى التأكد من إدخال عنوان صالح وجاهزية جميع الملفات قبل الحفظ.',
+  uploadBatchRemoveItem: 'إزالة من القائمة',
+  uploadCancel: 'إلغاء',
+  uploadValidationError: 'يرجى إدخال العنوان والمحتوى والملخص قبل الحفظ.',
+  uploadPdfProcessing: 'جاري رفع ملف PDF...',
+  uploadPdfReady: 'ملف PDF جاهز',
+  uploadPdfSizeError: 'حجم ملف PDF يتجاوز الحد المسموح (15 ميغابايت).',
+  uploadPdfTypeError: 'يرجى اختيار ملف بصيغة PDF صالحة.',
+  uploadPdfValidationError: 'يرجى إدخال العنوان وإرفاق ملف PDF أو كتابة المحتوى.',
+  readerPdfUnavailable: 'تعذر عرض ملف PDF هنا، يمكنك تنزيله لقراءته.',
+  archiveStatusLabel: 'أرشيف دفعة DA2I · وصول مباشر بدون تسجيل دخول',
+  frenchCurriculumNotice: 'تخصص DA2I — واجهة الموقع بالعربية، بينما أسماء المواد والملفات بالفرنسية وفق نظام الجامعة.',
+  aiErrorPrefix: 'تعذر الاتصال بخدمة الذكاء الاصطناعي:',
+  mindMapEmptyTitle: 'لا يمكن استخلاص الخارطة الذهنية بدون ملفات',
+  mindMapEmptyDesc: 'الخارطة الذهنية تُستخلص حصراً من ملفات الدرس (Cours) المرفوعة في هذه المادة، أو من ملفات الـ TD عند عدم توفر Cours. أضف ملف Cours أو TD أولاً.',
+  mindMapSourceCoursBadge: 'مستخلصة من Cours المادة',
+  mindMapSourceTdFallbackBadge: 'مستخلصة من TD المادة (لعدم توفر Cours)',
+  mindMapReadyPromptTitle: 'جاهز لاستخلاص الخارطة الذهنية بالفرنسية',
+  mindMapReadyPromptDesc: 'اضغط لاستخلاص مفاهيم هذه المادة مباشرة من الملفات المرفوعة بصيغة تفاعلية تبدأ بعنوان المادة.',
+  mindMapDownload: 'تنزيل الخارطة',
+  mindMapZoomIn: 'تكبير',
+  mindMapZoomOut: 'تصغير',
+  mindMapResetView: 'توسيط العرض',
+  testMeEmptyTitle: 'لا توجد ملفات TD مضافة لهذه المادة بعد',
+  testMeEmptyDesc: 'اختبارات «اختبرني» تُبنى حصراً من ملفات الـ TD المرفوعة لتكون مطابقة تماماً لطرق الحل والأفكار في الـ TD.',
+  testMeAddTdCta: 'إضافة ملف TD',
+  testMeReadyTitle: 'استخلاص تمرين تفاعلي من الـ TD',
+  testMeReadyDesc: 'سيقوم النظام بتحليل ملفات الـ TD المرفوعة واستنتاج تمرين يطابق نفس طريقة الحل والأكواد الموجودة فيها.',
+  flashcardsEmptyTitle: 'لا توجد ملفات مضافة لهذه المادة بعد',
+  flashcardsEmptyDesc: 'بطاقات المراجعة تُستخلص فقط من الملفات التي ترفعها داخل المادة. أضف ملفاً أولاً.',
+  flashcardsReadyTitle: 'توليد بطاقات المراجعة من ملفات المادة',
+  flashcardsReadyDesc: 'اضغط لتحويل الأفكار الأساسية في الملفات المرفوعة إلى بطاقات حفظ سريعة.',
+  postReadPromptTitle: 'هل خرجت بأفكار تريد استخلاصها وتنظيمها؟',
+  postReadPromptDesc: 'يمكنك كتابة ملاحظاتك السريعة أو طلب استخلاص أهم أفكار هذا الملف بالذكاء الاصطناعي وحفظها للمراجعة.',
+  postReadIdeasLabel: 'أفكارك أو أسئلتك حول الملف (اختياري)',
+  postReadIdeasPlaceholder: 'اكتب أي فكرة، قاعدة، أو نقطة تريد من الذكاء الاصطناعي ترتيبها وشرحها لك...',
+  postReadExtractBtn: 'استخلاص وتنظيم الأفكار بالـ AI',
+  postReadExtracting: 'جاري استخلاص الأفكار...',
+  postReadAddTaskBtn: 'إضافة مهمة في الجدول',
+  postReadDismissBtn: 'لاحقاً',
+  postReadSavedTitle: 'تم استخلاص الأفكار وحفظها في ملخصات المادة',
+  studyNotesSectionTitle: 'أفكاري وملخصاتي المستخلصة',
+  studyNotesEmpty: 'لم تحفظ أي ملخصات مستخلصة لهذه المادة بعد.',
+  studyNotesDelete: 'حذف الملاحظة',
+  navPlanner: 'جدول المهام',
+  plannerTitle: 'جدول مهام المراجعة',
+  plannerSubtitle: 'رتّب خطة مراجعتك اليومية للمواد والتمارين مع مؤقت تركيز مدمج.',
+  plannerAddTaskTitle: 'إضافة مهمة مراجعة جديدة',
+  plannerTaskTitlePlaceholder: 'مثال: مراجعة Cours 01 وحل تمرين TD 02',
+  plannerTaskDateLabel: 'التاريخ',
+  plannerTaskTimeLabel: 'الوقت (اختياري)',
+  plannerTaskPriorityLabel: 'الأولوية',
+  plannerTaskKindLabel: 'نوع المراجعة',
+  plannerPriorityHigh: 'عالية',
+  plannerPriorityMedium: 'متوسطة',
+  plannerPriorityNormal: 'عادية',
+  plannerAddBtn: 'إضافة للجدول',
+  plannerAiSuggestBtn: 'اقتراح خطة مراجعة من ملفاتك',
+  plannerAiSuggesting: 'جاري إعداد الخطة...',
+  plannerFilterAll: 'الكل',
+  plannerFilterToday: 'اليوم',
+  plannerFilterPending: 'قيد الانتظار',
+  plannerFilterCompleted: 'المكتملة',
+  plannerEmptyTitle: 'لا توجد مهام مراجعة في هذا القسم',
+  plannerEmptyDesc: 'أضف مهمة مراجعة جديدة أعلاه لتنظيم وقتك بين المواد.',
+  pomodoroLabel: 'مؤقت التركيز',
+  pomodoroStart: 'ابدأ',
+  pomodoroPause: 'إيقاف مؤقت',
+  pomodoroReset: 'إعادة',
+  navPodcast: 'بودكاست المادة',
+  toolPodcastSub: 'شرح صوتي ومرئي معمّق عبر Mistral AI',
+  podcastTitle: 'استوديو بودكاست الشرح المعمّق',
+  podcastSubtitle: 'حوار صوتي وشرائح شرح معمّقة مستخلصة من ملفات المادة عبر Mistral AI.',
+  podcastEngineLabel: 'محرك التوليد:',
+  podcastEngineMistral: 'Mistral AI',
+  podcastEngineGemini: 'المحرك المدمج (Gemini)',
+  podcastConnectedBadge: 'متصل',
+  podcastKeyNeededBadge: 'يتطلب MISTRAL_API_KEY في الأسرار',
+  podcastFocusLabel: 'محور أو نقطة تريد التعمّق فيها (اختياري)',
+  podcastFocusPlaceholder: 'مثال: اشرح بالتفصيل الفروقات بين العمليات والخيوط أو تمارين الـ TD...',
+  podcastGenerateBtn: 'توليد البودكاست والشرح المعمّق',
+  podcastGenerating: 'جاري إعداد البودكاست والشرح...',
+  podcastAudioGenerating: 'جاري تركيب الصوت المزدوج...',
+  podcastGenerateAudioBtn: 'توليد الصوت المزدوج (WAV)',
+  podcastBrowserReadBtn: 'تشغيل صوتي فوري',
+  podcastStopBrowserReadBtn: 'إيقاف الصوت',
+  podcastEmptyTitle: 'أضف ملفات للمادة لتوليد البودكاست',
+  podcastEmptyDesc: 'البودكاست والشرح المعمّق يُنشآن حصراً من ملفات الدروس والتمارين المرفوعة داخل هذه المادة.',
+  podcastAddFileCta: 'إضافة ملف للمادة',
+  podcastReadyTitle: 'استعد لحلقة شرح معمّقة للمادة',
+  podcastReadyDesc: 'اختر محرك الذكاء الاصطناعي واضغط لتوليد حوار صوتي بين أستاذ وطالب مع شرائح عرض متزامنة.',
+  podcastTakeawaysTitle: 'أهم خلاصات ونقاط الامتحان',
+  podcastTranscriptTitle: 'مسار الحلقة والشرائح التفاعلية',
+  podcastDownloadAudio: 'تنزيل الصوت (WAV)',
+  podcastTryGeminiFallback: 'التجربة الآن بالمحرك المدمج (Gemini)',
+};
+
+const FR_DICT: UiDictionary = {
+  brandName: 'DA2I Archive',
+  brandSubtitle: 'Espace Académique Intelligent',
+  navHome: 'Matières',
+  navMindMap: 'Carte mentale',
+  navFlashcards: 'Flashcards',
+  navTestMe: 'Testez-moi',
+  addDocument: 'Ajouter un fichier',
+  heroTitlePrefix: 'Matières de la filière',
+  homeTitle: 'Programme DA2I',
+  homeSubtitle: 'Retrouvez toutes les matières organisées par module universitaire. Ouvrez une matière pour consulter ses supports et lancer vos révisions.',
+  modulesDirectoryTitle: 'Modules & Matières DA2I',
+  moduleGroupLabel: 'Module',
+  creditLabel: 'Crédits',
+  openSubjectLabel: 'Voir les fichiers',
+  backToHome: 'Retour aux matières',
+  backToSubjectFiles: 'Retour aux fichiers',
+  studyToolsTrigger: 'Testez-moi & Outils d’étude',
+  studyToolsHint: 'Accédez à la carte mentale, aux flashcards et aux défis de code tirés des TD',
+  subjectAiHint: 'Outils de révision IA disponibles en bas de l’écran',
+  fabMenuHeader: 'Outils IA de la matière',
+  toolMindmapSub: 'Schéma des concepts clés',
+  toolFlashcardsSub: 'Révision active rapide',
+  toolTestMeSub: 'Défis de code tirés des TD',
+  footerDesc: 'Plateforme d’archivage et de révision de la filière DA2I',
+  cohortFilterLabel: 'Promotion',
+  allCohorts: 'Toutes les promos',
+  searchPlaceholder: 'Rechercher un cours, TD, devoir ou notion...',
+  searchSubjectsPlaceholder: 'Filtrer une matière (Python, Unix, JavaSE)...',
+  catAll: 'Tout',
+  catCours: 'Cours',
+  catTd: 'TD',
+  catDevoir: 'Devoir',
+  catExamen: 'Examens',
+  readInApp: 'Lire ici',
+  downloadFile: 'Télécharger',
+  moreActionsAria: 'Actions du fichier',
+  editFile: 'Modifier',
+  editModalTitle: 'Modifier le document',
+  editSubmit: 'Enregistrer les modifications',
+  editFilePickerLabel: 'Remplacer le fichier (optionnel) — PDF, texte ou code',
+  deleteFile: 'Supprimer',
+  deleteFileAriaPrefix: 'Supprimer le fichier',
+  deleteConfirmTitle: 'Confirmer la suppression',
+  deleteConfirmDesc: 'Ce fichier sera définitivement supprimé de l’archive. Cette action est irréversible.',
+  deleteConfirmAction: 'Supprimer le fichier',
+  deleteDeleting: 'Suppression...',
+  deleteError: 'Impossible de supprimer le fichier. Veuillez réessayer.',
+  noMaterialsTitle: 'Aucun document trouvé',
+  noMaterialsDesc: 'Modifiez les filtres de catégorie ou de promotion, ou ajoutez un nouveau fichier.',
+  resetFilters: 'Réinitialiser',
+  closeReader: 'Fermer le lecteur',
+  mindMapTitle: 'Carte mentale interactive',
+  mindMapGenerateAi: 'Générer une carte par IA',
+  mindMapGenerating: 'Génération de la carte mentale...',
+  mindMapHint: 'Cliquez sur un nœud ou une branche pour explorer la fiche source et animer l’arborescence.',
+  mindMapExpandAll: 'Tout déplier',
+  mindMapCollapseAll: 'Tout replier',
+  flashcardsTitle: 'Cartes de révision',
+  flashcardsGenerateAi: 'Générer des cartes par IA',
+  flashcardsGenerating: 'Création des flashcards...',
+  flashcardsFlipHint: 'Cliquer pour retourner',
+  flashcardsMarkMastered: 'Maîtrisée',
+  flashcardsReviewAgain: 'À revoir',
+  flashcardsMasteredBadge: 'Acquis',
+  flashcardsPrev: 'Précédent',
+  flashcardsNext: 'Suivant',
+  testMeTitle: 'Compléter et corriger le code',
+  testMeModeBlanks: 'Compléter le code',
+  testMeModeBugFix: 'Corriger le bug',
+  testMeGenerateAi: 'Nouveau défi depuis les TD',
+  testMeGenerating: 'Analyse des TD en cours...',
+  testMeCheckAnswer: 'Vérifier',
+  testMeNextChallenge: 'Défi suivant',
+  testMeResetBlank: 'Réinitialiser',
+  testMeWordBankTitle: 'Touchez les blocs pour compléter le code :',
+  testMeBuggyReferenceTitle: 'Code erroné initial (à analyser) :',
+  testMeCorrectTitle: 'Bravo ! Réponse exacte',
+  testMeWrongTitle: 'À corriger — Explication :',
+  testMeSourceLabel: 'Déduit de :',
+  testMeSolvedStatus: 'Validé',
+  testMeTranslateToAr: 'ترجمة للعربية',
+  testMeShowFrench: 'Français (original)',
+  uploadModalTitle: 'Ajouter un document à l’archive',
+  uploadModuleLabel: 'Matière',
+  uploadTitleLabel: 'Titre du document',
+  uploadTitlePlaceholder: 'Ex : TD 04 : Piles et Files en Python',
+  uploadCategoryLabel: 'Catégorie',
+  uploadCohortLabel: 'Promotion',
+  uploadFilePickerLabel: 'Importer un ou plusieurs fichiers (.pdf, .md, .txt, .py, .java, .sql, .sh, .c)',
+  uploadContentLabel: 'Contenu du cours ou TD',
+  uploadContentPlaceholder: 'Collez le texte du cours, l’énoncé de TD ou le code ici...',
+  uploadSummaryLabel: 'Résumé des notions clés',
+  uploadSummaryPlaceholder: 'Ex : Exercices sur la récursivité et les piles.',
+  uploadSubmit: 'Enregistrer',
+  uploadSubmitBatchPrefix: 'Enregistrer tout',
+  uploadAddMoreFiles: 'Ajouter d’autres fichiers',
+  uploadBatchReadyHint: 'fichiers sélectionnés',
+  uploadBatchValidationError: 'Veuillez vérifier que chaque fichier possède un titre et est prêt.',
+  uploadBatchRemoveItem: 'Retirer',
+  uploadCancel: 'Annuler',
+  uploadValidationError: 'Veuillez renseigner le titre, le contenu et le résumé.',
+  uploadPdfProcessing: 'Envoi du fichier PDF...',
+  uploadPdfReady: 'Fichier PDF prêt',
+  uploadPdfSizeError: 'Le fichier PDF dépasse la limite autorisée (15 Mo).',
+  uploadPdfTypeError: 'Veuillez sélectionner un fichier PDF valide.',
+  uploadPdfValidationError: 'Veuillez renseigner le titre et joindre un PDF ou saisir un contenu.',
+  readerPdfUnavailable: 'Impossible d’afficher ce PDF ici. Vous pouvez le télécharger.',
+  archiveStatusLabel: 'Archive promo DA2I · Accès direct sans connexion',
+  frenchCurriculumNotice: 'Spécialité DA2I — Cours, TD, devoirs et examens classés par module et promotion.',
+  aiErrorPrefix: 'Erreur du service IA :',
+  mindMapEmptyTitle: 'Aucun Cours ou TD disponible pour extraire la carte',
+  mindMapEmptyDesc: 'La carte mentale est extraite uniquement des fichiers Cours (ou TD si aucun Cours) ajoutés dans cette matière. Ajoutez d’abord un document.',
+  mindMapSourceCoursBadge: 'Extraite des Cours du module',
+  mindMapSourceTdFallbackBadge: 'Extraite des TD du module (aucun Cours)',
+  mindMapReadyPromptTitle: 'Prêt pour extraire la carte mentale en français',
+  mindMapReadyPromptDesc: 'Extrayez la carte hiérarchique directement depuis vos fichiers ajoutés.',
+  mindMapDownload: 'Exporter',
+  mindMapZoomIn: 'Zoom +',
+  mindMapZoomOut: 'Zoom -',
+  mindMapResetView: 'Recentrer',
+  testMeEmptyTitle: 'Aucun fichier TD ajouté pour cette matière',
+  testMeEmptyDesc: 'Les défis « Testez-moi » sont extraits exclusivement de vos fichiers TD afin de suivre exactement leurs méthodes et exercices.',
+  testMeAddTdCta: 'Ajouter un TD',
+  testMeReadyTitle: 'Extraire un défi depuis vos TD',
+  testMeReadyDesc: 'L’IA analyse vos fichiers TD pour créer un exercice fidèle à leurs méthodes exactes.',
+  flashcardsEmptyTitle: 'Aucun fichier ajouté pour cette matière',
+  flashcardsEmptyDesc: 'Les flashcards sont générées uniquement à partir des documents ajoutés dans cette matière.',
+  flashcardsReadyTitle: 'Générer des flashcards depuis vos fichiers',
+  flashcardsReadyDesc: 'Transformez les notions clés de vos documents en cartes de révision.',
+  postReadPromptTitle: 'Des idées à extraire de ce document ?',
+  postReadPromptDesc: 'Notez vos idées ou demandez à l’IA de synthétiser les points essentiels pour vos révisions.',
+  postReadIdeasLabel: 'Vos idées ou questions (optionnel)',
+  postReadIdeasPlaceholder: 'Notez un concept, une méthode ou une question à structurer...',
+  postReadExtractBtn: 'Extraire et organiser avec l’IA',
+  postReadExtracting: 'Extraction en cours...',
+  postReadAddTaskBtn: 'Planifier une révision',
+  postReadDismissBtn: 'Plus tard',
+  postReadSavedTitle: 'Idées extraites et enregistrées dans vos notes',
+  studyNotesSectionTitle: 'Mes notes et idées extraites',
+  studyNotesEmpty: 'Aucune note extraite enregistrée pour cette matière.',
+  studyNotesDelete: 'Supprimer la note',
+  navPlanner: 'Planning',
+  plannerTitle: 'Planning de révision',
+  plannerSubtitle: 'Organisez vos tâches de révision par matière et date avec minuteur focus.',
+  plannerAddTaskTitle: 'Nouvelle tâche de révision',
+  plannerTaskTitlePlaceholder: 'Ex : Revoir Cours 01 et refaire TD 02',
+  plannerTaskDateLabel: 'Date',
+  plannerTaskTimeLabel: 'Heure (optionnel)',
+  plannerTaskPriorityLabel: 'Priorité',
+  plannerTaskKindLabel: 'Type',
+  plannerPriorityHigh: 'Haute',
+  plannerPriorityMedium: 'Moyenne',
+  plannerPriorityNormal: 'Normale',
+  plannerAddBtn: 'Ajouter au planning',
+  plannerAiSuggestBtn: 'Suggérer un planning via IA',
+  plannerAiSuggesting: 'Préparation...',
+  plannerFilterAll: 'Tout',
+  plannerFilterToday: 'Aujourd’hui',
+  plannerFilterPending: 'À faire',
+  plannerFilterCompleted: 'Terminées',
+  plannerEmptyTitle: 'Aucune tâche dans cette vue',
+  plannerEmptyDesc: 'Ajoutez une tâche ci-dessus pour organiser vos révisions.',
+  pomodoroLabel: 'Minuteur Focus',
+  pomodoroStart: 'Démarrer',
+  pomodoroPause: 'Pause',
+  pomodoroReset: 'Réinitialiser',
+  navPodcast: 'Podcast du cours',
+  toolPodcastSub: 'Explication approfondie via Mistral AI',
+  podcastTitle: 'Studio Podcast & Vidéo Explicative',
+  podcastSubtitle: 'Dialogue approfondi et diapositives synchronisées générés depuis vos supports via Mistral AI.',
+  podcastEngineLabel: 'Moteur IA :',
+  podcastEngineMistral: 'Mistral AI',
+  podcastEngineGemini: 'Moteur intégré (Gemini)',
+  podcastConnectedBadge: 'Connecté',
+  podcastKeyNeededBadge: 'Requiert MISTRAL_API_KEY',
+  podcastFocusLabel: 'Thème à approfondir (optionnel)',
+  podcastFocusPlaceholder: 'Ex : Expliquer en profondeur les pointeurs, les jointures ou le TD 02...',
+  podcastGenerateBtn: 'Générer le podcast approfondi',
+  podcastGenerating: 'Rédaction du podcast en cours...',
+  podcastAudioGenerating: 'Synthèse vocale multi-voix...',
+  podcastGenerateAudioBtn: 'Générer l’audio (WAV)',
+  podcastBrowserReadBtn: 'Lecture vocale directe',
+  podcastStopBrowserReadBtn: 'Arrêter la lecture',
+  podcastEmptyTitle: 'Ajoutez des fichiers pour générer un podcast',
+  podcastEmptyDesc: 'Le podcast et les diapositives sont extraits uniquement des supports déposés dans cette matière.',
+  podcastAddFileCta: 'Ajouter un document',
+  podcastReadyTitle: 'Prêt pour une explication approfondie',
+  podcastReadyDesc: 'Choisissez le moteur IA pour produire un dialogue Professeur/Étudiant avec diapositives et audio.',
+  podcastTakeawaysTitle: 'Points clés pour l’examen',
+  podcastTranscriptTitle: 'Chapitres & Transcription synchronisée',
+  podcastDownloadAudio: 'Télécharger WAV',
+  podcastTryGeminiFallback: 'Générer avec le moteur intégré (Gemini)',
+};
+
+export function getUiDict(lang: UiLang): UiDictionary {
+  return lang === 'ar' ? AR_DICT : FR_DICT;
+}
+
+export function getCategoryLabel(category: MaterialCategory, dict: UiDictionary): string {
+  switch (category) {
+    case 'cours':
+      return dict.catCours;
+    case 'td':
+      return dict.catTd;
+    case 'devoir':
+      return dict.catDevoir;
+    case 'examen':
+      return dict.catExamen;
+  }
+}

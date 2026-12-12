@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans Arabic", "Inter", system-ui, -apple-system, sans-serif;
+  --font-latin: "Inter", "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #f8fafc;
+    color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  html[lang="fr"] body {
+    font-family: var(--font-latin);
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  .ltr-academic {
+    direction: ltr;
+    unicode-bidi: isolate;
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+  }
+}
+
+/* Ambient AI radial backdrop & subtle engineering dot grid */
+.ai-ambient-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background-color: #f8fafc;
+  background-image:
+    radial-gradient(at 85% 8%, rgba(59, 130, 246, 0.11) 0px, transparent 48%),
+    radial-gradient(at 12% 18%, rgba(99, 102, 241, 0.09) 0px, transparent 45%),
+    radial-gradient(at 50% 85%, rgba(14, 165, 233, 0.07) 0px, transparent 52%);
+  pointer-events: none;
+}
+
+.ai-dot-grid {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-image: radial-gradient(#cbd5e1 0.9px, transparent 0.9px);
+  background-size: 24px 24px;
+  opacity: 0.45;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 100%);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 100%);
+  pointer-events: none;
+}
+
+/* Frosted glass hero card */
+.hero-glass {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(248, 250, 255, 0.88) 55%,
+    rgba(239, 246, 255, 0.92) 100%
+  );
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* Directional mask fade for hero isometric illustration */
+html[dir="rtl"] .illustration-mask {
+  mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 66%, rgba(0, 0, 0, 0) 100%);
+  -webkit-mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 66%, rgba(0, 0, 0, 0) 100%);
+}
+
+html[dir="ltr"] .illustration-mask {
+  mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 66%, rgba(0, 0, 0, 0) 100%);
+  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 66%, rgba(0, 0, 0, 0) 100%);
+}
+
+@media (max-width: 1023px) {
+  html[dir="rtl"] .illustration-mask,
+  html[dir="ltr"] .illustration-mask {
+    mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 72%, rgba(0, 0, 0, 0) 100%);
+    -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 72%, rgba(0, 0, 0, 0) 100%);
+  }
+}
+
+/* Elevated frosted subject cards with top gradient hover bar */
+.course-card {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 24px -2px rgba(15, 23, 42, 0.04), 0 1px 3px 0 rgba(15, 23, 42, 0.02);
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s ease;
+}
+
+.course-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #2563eb, #6366f1, #0ea5e9);
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.course-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(59, 130, 246, 0.45);
+  box-shadow: 0 20px 38px -10px rgba(37, 99, 235, 0.14), 0 4px 14px -2px rgba(15, 23, 42, 0.05);
+}
+
+.course-card:hover::before {
+  opacity: 1;
+}
+
+.shadow-ai-card {
+  box-shadow: 0 4px 24px -2px rgba(15, 23, 42, 0.04), 0 1px 3px 0 rgba(15, 23, 42, 0.02);
+}
+
+.shadow-fab-glow {
+  box-shadow: 0 12px 30px -4px rgba(37, 99, 235, 0.45), 0 4px 12px -2px rgba(79, 70, 229, 0.3);
+}
+
+@keyframes subtleFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+.animate-float {
+  animation: subtleFloat 6.5s ease-in-out infinite;
+}
+
+.perspective-1000 {
+  perspective: 1100px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,186 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private student profile and cohort preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the student.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Student display name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "cohort": {
+          "type": "string",
+          "description": "Academic cohort promotion label.",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "preferredLang": {
+          "type": "string",
+          "enum": ["ar", "fr"],
+          "description": "Preferred UI language."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "cohort", "preferredLang", "createdAt", "updatedAt"]
+    },
+    "CohortMaterial": {
+      "title": "CohortMaterial",
+      "description": "Academic document (Cours, TD, TP, Examen) organized under a CS module.",
+      "type": "object",
+      "properties": {
+        "moduleId": {
+          "type": "string",
+          "description": "Target CS module identifier.",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "French academic title of the document.",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": ["cours", "td", "tp", "examen"],
+          "description": "Academic document category."
+        },
+        "cohortYear": {
+          "type": "string",
+          "description": "Cohort year label such as 2025-2026.",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "fileType": {
+          "type": "string",
+          "enum": ["markdown", "code", "text"],
+          "description": "Stored document format."
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Downloadable filename.",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "content": {
+          "type": "string",
+          "description": "Document body for in-app reading and download.",
+          "minLength": 1,
+          "maxLength": 80000
+        },
+        "summaryFr": {
+          "type": "string",
+          "description": "Concise French summary of key concepts.",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Author Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Author display name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["cohort", "private"],
+          "description": "Sharing scope within cohort or personal."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "moduleId",
+        "title",
+        "category",
+        "cohortYear",
+        "fileType",
+        "fileName",
+        "content",
+        "summaryFr",
+        "ownerId",
+        "ownerName",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyProgress": {
+      "title": "StudyProgress",
+      "description": "Per-module flashcard mastery and quiz completion progress for a student.",
+      "type": "object",
+      "properties": {
+        "moduleId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "masteredCardIds": {
+          "type": "array",
+          "description": "IDs of mastered flashcards (capped at 100)."
+        },
+        "solvedChallengeIds": {
+          "type": "array",
+          "description": "IDs of solved code challenges (capped at 100)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["moduleId", "ownerId", "masteredCardIds", "solvedChallengeIds", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private student profile documents."
+    },
+    "/users/{userId}/progress/{moduleId}": {
+      "schema": { "$ref": "#/entities/StudyProgress" },
+      "description": "Student flashcard and challenge mastery per module."
+    },
+    "/materials/{materialId}": {
+      "schema": { "$ref": "#/entities/CohortMaterial" },
+      "description": "Shared cohort and personal academic materials."
+    }
+  }
+}

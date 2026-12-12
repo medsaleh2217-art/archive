@@ -1,0 +1,187 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'cohort', 'preferredLang', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'cohort', 'preferredLang', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && data.cohort is string
+        && data.cohort.size() >= 4
+        && data.cohort.size() <= 32
+        && data.preferredLang in ['ar', 'fr']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyProgress(data, userId, moduleId) {
+      return data.keys().hasAll(['moduleId', 'ownerId', 'masteredCardIds', 'solvedChallengeIds', 'updatedAt'])
+        && data.keys().hasOnly(['moduleId', 'ownerId', 'masteredCardIds', 'solvedChallengeIds', 'updatedAt'])
+        && data.moduleId is string
+        && data.moduleId == moduleId
+        && data.moduleId.size() >= 2
+        && data.moduleId.size() <= 64
+        && data.moduleId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.masteredCardIds is list
+        && data.masteredCardIds.size() <= 100
+        && (data.masteredCardIds.size() == 0 || data.masteredCardIds[0] is string)
+        && data.solvedChallengeIds is list
+        && data.solvedChallengeIds.size() <= 100
+        && (data.solvedChallengeIds.size() == 0 || data.solvedChallengeIds[0] is string)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCohortMaterial(data) {
+      return data.keys().hasAll([
+          'moduleId', 'title', 'category', 'cohortYear', 'fileType',
+          'fileName', 'content', 'summaryFr', 'ownerId', 'ownerName',
+          'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'moduleId', 'title', 'category', 'cohortYear', 'fileType',
+          'fileName', 'content', 'summaryFr', 'ownerId', 'ownerName',
+          'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.moduleId is string
+        && data.moduleId.size() >= 2
+        && data.moduleId.size() <= 64
+        && data.moduleId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.title is string
+        && data.title.size() >= 2
+        && data.title.size() <= 160
+        && data.category in ['cours', 'td', 'tp', 'examen']
+        && data.cohortYear is string
+        && data.cohortYear.size() >= 4
+        && data.cohortYear.size() <= 32
+        && data.fileType in ['markdown', 'code', 'text']
+        && data.fileName is string
+        && data.fileName.size() >= 3
+        && data.fileName.size() <= 140
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 80000
+        && data.summaryFr is string
+        && data.summaryFr.size() >= 1
+        && data.summaryFr.size() <= 600
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerName is string
+        && data.ownerName.size() >= 1
+        && data.ownerName.size() <= 100
+        && data.visibility in ['cohort', 'private']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'cohort', 'preferredLang', 'updatedAt']);
+      allow delete: if false;
+
+      match /progress/{moduleId} {
+        allow get: if isValidId(userId) && isValidId(moduleId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(moduleId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidStudyProgress(incoming(), userId, moduleId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(moduleId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidStudyProgress(incoming(), userId, moduleId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().moduleId == existing().moduleId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['masteredCardIds', 'solvedChallengeIds', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(moduleId) && isOwner(userId);
+      }
+    }
+
+    match /materials/{materialId} {
+      allow get: if isValidId(materialId)
+        && isSignedIn()
+        && (existing().ownerId == request.auth.uid || existing().visibility == 'cohort');
+      allow list: if isSignedIn()
+        && (resource.data.ownerId == request.auth.uid || resource.data.visibility == 'cohort');
+      allow create: if isValidId(materialId)
+        && isVerifiedUser()
+        && isValidCohortMaterial(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(materialId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid
+        && isValidCohortMaterial(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'moduleId', 'title', 'category', 'cohortYear', 'fileType',
+          'fileName', 'content', 'summaryFr', 'visibility', 'updatedAt'
+        ]);
+      allow delete: if isValidId(materialId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}
