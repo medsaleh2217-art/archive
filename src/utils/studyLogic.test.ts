@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ADMIN_EMAIL,
   buildMistralCandidateModels,
+  canIncludePdfBase64InRequest,
   canManageMaterial,
   canViewMaterial,
   computePodcastTurnWindows,
@@ -10,6 +11,7 @@ import {
   countMaterialsByCategory,
   countMindMapNodes,
   deriveTitleFromFileName,
+  estimateBase64Length,
   evaluateCodeChallenge,
   extractCohortYears,
   extractUploadedPdfFileName,
@@ -21,6 +23,7 @@ import {
   joinBase64Chunks,
   mergePodcastAudioResult,
   parseCodeTemplateBlanks,
+  parseSafeJsonText,
   partitionMaterialsByStatus,
   removeMaterialById,
   resolveChallengeTexts,
@@ -566,6 +569,25 @@ test('resolvePodcastAudioPayload uses inline WAV data URL on serverless when wit
     }
   );
 });
+
+test('canIncludePdfBase64InRequest enforces Vercel 4.5MB safe request budget', () => {
+  assert.equal(estimateBase64Length(300), 400);
+  assert.equal(canIncludePdfBase64InRequest(1_000_000, 0), true);
+  assert.equal(canIncludePdfBase64InRequest(2_500_000, 0), false);
+  assert.equal(canIncludePdfBase64InRequest(1_000_000, 2_000_000), false);
+});
+
+test('parseSafeJsonText handles valid JSON and Vercel 413 plain text gracefully', () => {
+  const valid = parseSafeJsonText('{"ok":true}', 200);
+  assert.equal(valid.ok, true);
+  assert.deepEqual(valid.data, { ok: true });
+
+  const tooLarge = parseSafeJsonText('Request Entity Too Large', 413);
+  assert.equal(tooLarge.ok, false);
+  assert.equal(tooLarge.data, null);
+  assert.ok(tooLarge.errorMessage?.includes('4.5 MB'));
+});
+
 
 
 

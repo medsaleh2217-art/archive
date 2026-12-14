@@ -580,5 +580,59 @@ export function resolvePodcastAudioPayload(
   };
 }
 
+export function estimateBase64Length(byteLength: number): number {
+  if (!Number.isFinite(byteLength) || byteLength <= 0) return 0;
+  return Math.ceil(byteLength / 3) * 4;
+}
+
+export function canIncludePdfBase64InRequest(
+  byteLength: number,
+  usedBase64Chars: number,
+  maxTotalBase64Chars = 2_700_000,
+  maxSinglePdfBytes = 1_600_000
+): boolean {
+  if (!Number.isFinite(byteLength) || byteLength <= 0 || byteLength > maxSinglePdfBytes) {
+    return false;
+  }
+  return usedBase64Chars + estimateBase64Length(byteLength) <= maxTotalBase64Chars;
+}
+
+export function parseSafeJsonText(
+  rawText: string,
+  status: number
+): { ok: boolean; data: Record<string, any> | null; errorMessage?: string } {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return {
+      ok: status >= 200 && status < 300,
+      data: null,
+      errorMessage:
+        status === 413
+          ? 'حجم البيانات المرسلة كبير جداً على الخادم (413). حاول تقليل عدد الملفات أو حجمها.'
+          : status >= 400
+          ? `استجابة فارغة من الخادم (${status})`
+          : undefined,
+    };
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, any>;
+    return { ok: true, data: parsed };
+  } catch {
+    const isTooLarge = status === 413 || /request entity too large|payload too large|body exceeded/i.test(trimmed);
+    const isTimeout = status === 504 || /gateway timeout|function_invocation_timeout|timed out/i.test(trimmed);
+    return {
+      ok: false,
+      data: null,
+      errorMessage: isTooLarge
+        ? 'حجم الملفات المرسلة تجاوز الحد الأقصى للخادم (4.5 MB). سيتم الاعتماد على النصوص المستخلصة لتفادي الخطأ.'
+        : isTimeout
+        ? 'استغرق الخادم وقتاً أطول من المسموح (504). جرب إعادة المحاولة أو تقليل عدد الملفات.'
+        : `استجابة غير متوقعة من الخادم (${status || 'error'}): ${trimmed.slice(0, 120)}`,
+    };
+  }
+}
+
+
 
 

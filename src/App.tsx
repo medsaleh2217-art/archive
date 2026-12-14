@@ -48,13 +48,16 @@ import type {
 } from './types';
 import { getCategoryLabel, getUiDict } from './utils/i18n';
 import {
+  canIncludePdfBase64InRequest,
   canManageMaterial,
   canViewMaterial,
   countMaterialsByCategory,
+  estimateBase64Length,
   filterMaterials,
   formatBytesApprox,
   getEffectiveMaterialStatus,
   groupModulesByCode,
+  parseSafeJsonText,
   partitionMaterialsByStatus,
   removeMaterialById,
   selectFlashcardSourceMaterials,
@@ -67,6 +70,7 @@ import {
 } from './utils/studyLogic';
 import {
   deleteLocalPdfBytes,
+  extractPdfTextClientSide,
   hasLocalPdfBytes,
   loadLocalPdfBytes,
   registerRemotePdfLoader,
@@ -1164,16 +1168,38 @@ export default function App() {
     });
   };
 
+  const readJsonSafely = async <T = any>(response: Response): Promise<T> => {
+    const rawText = await response.text();
+    const parsed = parseSafeJsonText(rawText, response.status);
+    if (!parsed.ok || !parsed.data) {
+      throw new Error(parsed.errorMessage || `Server returned status ${response.status}`);
+    }
+    return parsed.data as T;
+  };
+
   const prepareMaterialPayloads = async (files: CohortMaterial[]) => {
     const payloads = [];
+    let usedPdfBase64Chars = 0;
+
     for (const file of files.slice(0, 6)) {
       let pdfBase64: string | undefined;
+      let extractedContent = file.content;
+
       if (file.fileType === 'pdf') {
         const bytes = await resolvePdfBytes(file.pdfUrl, file.id);
-        if (bytes && bytes.length <= 6 * 1024 * 1024) {
-          pdfBase64 = uint8ToBase64(bytes);
+        if (bytes && bytes.length > 0) {
+          if (canIncludePdfBase64InRequest(bytes.length, usedPdfBase64Chars)) {
+            pdfBase64 = uint8ToBase64(bytes);
+            usedPdfBase64Chars += estimateBase64Length(bytes.length);
+          } else {
+            const clientText = await extractPdfTextClientSide(bytes, 12000);
+            if (clientText) {
+              extractedContent = clientText;
+            }
+          }
         }
       }
+
       payloads.push({
         id: file.id,
         title: file.title,
@@ -1181,7 +1207,7 @@ export default function App() {
         cohortYear: file.cohortYear,
         fileType: file.fileType,
         fileName: file.fileName,
-        content: file.content,
+        content: extractedContent,
         summaryFr: file.summaryFr,
         pdfUrl: file.pdfUrl,
         ...(pdfBase64 ? { pdfBase64 } : {}),
@@ -1211,7 +1237,7 @@ export default function App() {
           uiLang,
         }),
       });
-      const data = await response.json();
+      const data = await readJsonSafely(response);
       if (!response.ok || !data.mindMap) {
         throw new Error(data.error || 'Failed to generate mind map');
       }
@@ -1252,7 +1278,7 @@ export default function App() {
           materials: payloads,
         }),
       });
-      const data = await response.json();
+      const data = await readJsonSafely(response);
       if (!response.ok || !Array.isArray(data.cards)) {
         throw new Error(data.error || 'Failed to generate flashcards');
       }
@@ -1296,7 +1322,7 @@ export default function App() {
           mode,
         }),
       });
-      const data = await response.json();
+      const data = await readJsonSafely(response);
       if (!response.ok || !data.challenge) {
         throw new Error(data.error || 'Failed to generate challenge');
       }
@@ -1336,7 +1362,7 @@ export default function App() {
         userIdeas,
       }),
     });
-    const data = await response.json();
+    const data = await readJsonSafely(response);
     if (!response.ok || !data.note) {
       throw new Error(data.error || 'Failed to extract notes');
     }
@@ -1443,7 +1469,7 @@ export default function App() {
           uiLang,
         }),
       });
-      const data = await response.json();
+      const data = await readJsonSafely(response);
       if (!response.ok || !Array.isArray(data.tasks)) {
         throw new Error(data.error || 'Failed to generate study plan');
       }
@@ -1494,7 +1520,7 @@ export default function App() {
           spokenLang,
         }),
       });
-      const data = await response.json();
+      const data = await readJsonSafely(response);
       if (!response.ok || !data.audioUrl) {
         throw new Error(data.error || 'Failed to synthesize audio');
       }
@@ -1556,7 +1582,7 @@ export default function App() {
           language,
         }),
       });
-      const data = await response.json();
+      const data = await readJsonSafely(response);
       if (!response.ok || !data.episode) {
         setAiErrors((prev) => ({
           ...prev,

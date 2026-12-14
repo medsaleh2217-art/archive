@@ -205,3 +205,55 @@ export async function deleteLocalPdfBytes(keys: string[]): Promise<void> {
     }
   });
 }
+
+export async function extractPdfTextClientSide(
+  bytes: Uint8Array,
+  maxChars = 14000
+): Promise<string> {
+  if (!bytes || bytes.length === 0) return '';
+  try {
+    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const workerMod = await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+    (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = workerMod;
+
+    const task = pdfjsLib.getDocument({
+      data: bytes.slice(),
+      useWorkerFetch: false,
+      useWasm: false,
+      isOffscreenCanvasSupported: false,
+      isImageDecoderSupported: false,
+      disableWorkerRendering: true,
+      disableFontFace: true,
+    });
+    const doc = await task.promise;
+    const chunks: string[] = [];
+    let totalLen = 0;
+
+    try {
+      const pageLimit = Math.min(doc.numPages, 25);
+      for (let p = 1; p <= pageLimit && totalLen < maxChars; p++) {
+        const page = await doc.getPage(p);
+        const textContent = await page.getTextContent();
+        const pageText = (textContent.items as Array<{ str?: string }>)
+          .map((item) => (typeof item?.str === 'string' ? item.str : ''))
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (pageText) {
+          const remaining = maxChars - totalLen;
+          const slice = pageText.slice(0, remaining);
+          chunks.push(slice);
+          totalLen += slice.length + 1;
+        }
+      }
+    } finally {
+      await doc.cleanup();
+      await task.destroy().catch(() => {});
+    }
+
+    return chunks.join('\n').trim();
+  } catch {
+    return '';
+  }
+}
+

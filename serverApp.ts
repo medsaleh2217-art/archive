@@ -449,6 +449,14 @@ export function createApiApp(): express.Express {
               data: pdfBuffer.toString('base64'),
             },
           });
+        } else if (typeof mat.content === 'string' && mat.content.trim()) {
+          const remaining = Math.max(0, 24000 - totalTextChars);
+          if (remaining > 0) {
+            const slice = mat.content.trim().slice(0, remaining);
+            totalTextChars += slice.length;
+            usableCount += 1;
+            parts.push({ text: slice });
+          }
         } else if (typeof mat.summaryFr === 'string' && mat.summaryFr.trim()) {
           parts.push({ text: `Summary: ${mat.summaryFr.trim()}` });
         }
@@ -937,6 +945,9 @@ Rules:
           } catch (pdfErr) {
             console.warn(`PDF text extraction fallback for ${fileName}:`, pdfErr);
           }
+        }
+        if (!extractedBody && typeof mat.content === 'string' && mat.content.trim()) {
+          extractedBody = mat.content.trim();
         }
         if (!extractedBody && typeof mat.summaryFr === 'string' && mat.summaryFr.trim()) {
           extractedBody = `Résumé : ${mat.summaryFr.trim()}`;
