@@ -22,7 +22,12 @@ import type {
   StudyTaskPriority,
 } from '../types';
 import type { UiDictionary } from '../utils/i18n';
-import { computeTaskCompletionStats, sortStudyTasks } from '../utils/studyLogic';
+import {
+  computeTaskCompletionStats,
+  groupTasksByScheduleDay,
+  sanitizeScheduleTime,
+  sortStudyTasks,
+} from '../utils/studyLogic';
 
 interface StudyPlannerViewProps {
   tasks: StudyTaskItem[];
@@ -65,6 +70,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
   const [moduleId, setModuleId] = useState(defaultModuleId);
   const [dueDate, setDueDate] = useState(todayIso);
   const [dueTime, setDueTime] = useState('');
+  const [durationMinutes, setDurationMinutes] = useState<number>(60);
   const [priority, setPriority] = useState<StudyTaskPriority>('high');
   const [kind, setKind] = useState<StudyTaskKind>('revision');
   const [filter, setFilter] = useState<TaskFilter>('all');
@@ -116,6 +122,8 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
     }
   }, [tasks, filter, todayIso]);
 
+  const scheduleDays = useMemo(() => groupTasksByScheduleDay(visibleTasks), [visibleTasks]);
+
   const moduleTitleMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const m of modules) {
@@ -134,7 +142,8 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
       moduleId,
       title: trimmed,
       dueDate: dueDate || todayIso,
-      dueTime: dueTime.trim() || undefined,
+      dueTime: sanitizeScheduleTime(dueTime),
+      durationMinutes,
       priority,
       kind,
       completed: false,
@@ -302,7 +311,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
           {dict.plannerAddTaskTitle}
         </h2>
         <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-          <div className="lg:col-span-4">
+          <div className="sm:col-span-2 lg:col-span-5">
             <input
               type="text"
               value={title}
@@ -339,17 +348,28 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
             />
           </div>
 
-          <div className="lg:col-span-1">
+          <div className="lg:col-span-2">
             <input
               type="time"
               value={dueTime}
               onChange={(e) => setDueTime(e.target.value)}
               aria-label={dict.plannerTaskTimeLabel}
-              className="w-full px-2.5 py-2.5 text-xs bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 font-mono"
+              className="w-full px-3 py-2.5 text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 font-mono"
             />
           </div>
 
-          <div className="lg:col-span-2 flex items-center gap-2">
+          <div className="lg:col-span-3 flex items-center gap-2">
+            <select
+              value={durationMinutes}
+              onChange={(e) => setDurationMinutes(Number(e.target.value))}
+              aria-label={dict.plannerDurationLabel}
+              className="w-full px-3 py-2.5 text-xs sm:text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 font-mono"
+            >
+              <option value={30}>30 min</option>
+              <option value={45}>45 min</option>
+              <option value={60}>60 min</option>
+              <option value={90}>90 min</option>
+            </select>
             <select
               value={priority}
               onChange={(e) => setPriority(e.target.value as StudyTaskPriority)}
@@ -362,7 +382,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
             </select>
           </div>
 
-          <div className="sm:col-span-2 lg:col-span-12 flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="sm:col-span-2 lg:col-span-9 flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap items-center gap-1.5">
               {(['revision', 'cours', 'td', 'devoir', 'examen'] as StudyTaskKind[]).map((k) => (
                 <button
@@ -424,80 +444,105 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
             <p className="text-sm text-slate-500">{dict.plannerEmptyDesc}</p>
           </div>
         ) : (
-          <div className="space-y-3">
-            {visibleTasks.map((task) => {
-              const prio = getPriorityBadge(task.priority);
-              const modTitle = moduleTitleMap.get(task.moduleId) ?? task.moduleId;
-              return (
-                <div
-                  key={task.id}
-                  className={`bg-white/95 rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all shadow-2xs ${
-                    task.completed ? 'border-slate-200/70 opacity-75' : 'border-slate-200/90'
-                  }`}
-                >
-                  <div className="flex items-start gap-3 flex-1 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => onToggleTask(task.id)}
-                      aria-label={task.title}
-                      className="mt-0.5 text-blue-600 hover:text-blue-700 shrink-0 cursor-pointer"
-                    >
-                      {task.completed ? (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                      ) : (
-                        <Circle className="w-5 h-5 text-slate-400" />
-                      )}
-                    </button>
+          <div className="space-y-5">
+            {scheduleDays.map((dayGroup) => (
+              <div key={dayGroup.dateIso} className="space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800">
+                    <Calendar className="w-4 h-4 text-blue-600" />
+                    <span className="font-mono" dir="ltr">
+                      {dayGroup.dateIso}
+                    </span>
+                    {dayGroup.dateIso === todayIso && (
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-600 text-white">
+                        {dict.plannerTodayBadge}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs font-mono text-slate-500" dir="ltr">
+                    {dayGroup.tasks.length}
+                  </span>
+                </div>
 
-                    <div className="min-w-0 space-y-1.5">
-                      <p
-                        className={`text-sm sm:text-base font-bold ${
-                          task.completed ? 'line-through text-slate-400' : 'text-slate-900'
+                <div className="space-y-2.5">
+                  {dayGroup.tasks.map((task) => {
+                    const prio = getPriorityBadge(task.priority);
+                    const modTitle = moduleTitleMap.get(task.moduleId) ?? task.moduleId;
+                    const formattedTime = sanitizeScheduleTime(task.dueTime);
+                    return (
+                      <div
+                        key={task.id}
+                        className={`bg-white/95 rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all shadow-2xs ${
+                          task.completed ? 'border-slate-200/70 opacity-75' : 'border-slate-200/90'
                         }`}
                       >
-                        {task.title}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="ltr-academic font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md">
-                          {modTitle}
-                        </span>
-                        <span className="font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
-                          {getKindLabel(task.kind)}
-                        </span>
-                        <span className={`font-semibold border px-2 py-0.5 rounded-md ${prio.cls}`}>
-                          {prio.label}
-                        </span>
-                        <span
-                          className="inline-flex items-center gap-1 font-mono text-slate-500"
-                          dir="ltr"
-                        >
-                          <Calendar className="w-3.5 h-3.5" />
-                          {task.dueDate}
-                        </span>
-                        {task.dueTime && (
-                          <span
-                            className="inline-flex items-center gap-1 font-mono text-slate-500"
+                        <div className="flex items-start gap-3 flex-1 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => onToggleTask(task.id)}
+                            aria-label={task.title}
+                            className="mt-0.5 text-blue-600 hover:text-blue-700 shrink-0 cursor-pointer"
+                          >
+                            {task.completed ? (
+                              <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                            ) : (
+                              <Circle className="w-5 h-5 text-slate-400" />
+                            )}
+                          </button>
+
+                          <div
+                            className="shrink-0 min-w-[78px] px-2.5 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200/80 text-center"
                             dir="ltr"
                           >
-                            <Clock className="w-3.5 h-3.5" />
-                            {task.dueTime}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+                            <div className="inline-flex items-center justify-center gap-1 text-xs font-mono font-bold text-slate-800">
+                              <Clock className="w-3 h-3 text-blue-600" />
+                              <span>{formattedTime ?? '--:--'}</span>
+                            </div>
+                            {task.durationMinutes ? (
+                              <div className="text-[10px] font-mono text-slate-500">
+                                {task.durationMinutes} min
+                              </div>
+                            ) : !formattedTime ? (
+                              <div className="text-[10px] text-slate-500">{dict.plannerFlexibleTime}</div>
+                            ) : null}
+                          </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onDeleteTask(task.id)}
-                    aria-label={`${dict.deleteFile}: ${task.title}`}
-                    className="self-end sm:self-center w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                          <div className="min-w-0 space-y-1.5 flex-1">
+                            <p
+                              className={`text-sm sm:text-base font-bold ${
+                                task.completed ? 'line-through text-slate-400' : 'text-slate-900'
+                              }`}
+                            >
+                              {task.title}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="ltr-academic font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md">
+                                {modTitle}
+                              </span>
+                              <span className="font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+                                {getKindLabel(task.kind)}
+                              </span>
+                              <span className={`font-semibold border px-2 py-0.5 rounded-md ${prio.cls}`}>
+                                {prio.label}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onDeleteTask(task.id)}
+                          aria-label={`${dict.deleteFile}: ${task.title}`}
+                          className="self-end sm:self-center w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         )}
       </section>

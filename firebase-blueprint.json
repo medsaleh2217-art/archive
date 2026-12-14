@@ -72,7 +72,7 @@
         },
         "fileType": {
           "type": "string",
-          "enum": ["markdown", "code", "text", "pdf"],
+          "enum": ["markdown", "code", "text", "pdf", "image"],
           "description": "Stored document format."
         },
         "fileName": {

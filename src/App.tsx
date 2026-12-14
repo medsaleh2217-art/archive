@@ -14,6 +14,7 @@ import {
   GitBranch,
   Globe,
   Headphones,
+  Image as ImageIcon,
   Layers,
   LogIn,
   LogOut,
@@ -52,14 +53,19 @@ import {
   canManageMaterial,
   canViewMaterial,
   countMaterialsByCategory,
+  detectImageMimeFromBytes,
+  detectImageMimeFromFileName,
   estimateBase64Length,
   filterMaterials,
   formatBytesApprox,
   getEffectiveMaterialStatus,
   groupModulesByCode,
+  isCorruptedBinaryText,
+  isImageMaterialRecord,
   parseSafeJsonText,
   partitionMaterialsByStatus,
   removeMaterialById,
+  sanitizeScheduleTime,
   selectFlashcardSourceMaterials,
   selectMindMapSourceMaterials,
   selectPodcastSourceMaterials,
@@ -69,12 +75,17 @@ import {
   upsertMaterials,
 } from './utils/studyLogic';
 import {
+  compressImageBytesForAi,
   deleteLocalPdfBytes,
   extractPdfTextClientSide,
   hasLocalPdfBytes,
+  loadLocalBinaryBytes,
   loadLocalPdfBytes,
+  registerRemoteBinaryLoader,
   registerRemotePdfLoader,
+  resolveMaterialImageBytes,
   resolvePdfBytes,
+  saveLocalBinaryBytes,
   saveLocalPdfBytes,
 } from './utils/pdfStorage';
 import {
@@ -83,6 +94,7 @@ import {
   FIRESTORE_QUOTA_UPGRADE_URL,
   isQuotaExceededError,
   loadAccessibleMaterials,
+  loadBinaryChunksFromFirestore,
   loadModuleLogosFromFirestore,
   loadPdfChunksFromFirestore,
   loadProgressFromFirestore,
@@ -395,10 +407,14 @@ export default function App() {
     };
   }, [openCardMenuId]);
 
-  // Register Firestore chunked PDF loader globally for PdfCanvasViewer & downloaders
+  // Register Firestore chunked PDF & binary image loaders globally
   useEffect(() => {
     registerRemotePdfLoader((materialId) => loadPdfChunksFromFirestore(materialId));
-    return () => registerRemotePdfLoader(null);
+    registerRemoteBinaryLoader((materialId) => loadBinaryChunksFromFirestore(materialId));
+    return () => {
+      registerRemotePdfLoader(null);
+      registerRemoteBinaryLoader(null);
+    };
   }, []);
 
   // Load persisted cohort materials (Express + Firestore) & public module logos on boot
@@ -414,10 +430,14 @@ export default function App() {
         for (const raw of data.items) {
           if (raw && typeof raw.id === 'string') {
             if (raw.serverFileMissing && !raw.pdfStoredInFirestore) {
-              const cachedInBrowser = await hasLocalPdfBytes([
+              const lookupKeys = [
                 typeof raw.pdfUrl === 'string' ? raw.pdfUrl : '',
                 raw.id,
-              ]);
+              ];
+              const cachedInBrowser =
+                raw.fileType === 'image'
+                  ? Boolean(await loadLocalBinaryBytes(lookupKeys))
+                  : await hasLocalPdfBytes(lookupKeys);
               if (cachedInBrowser) {
                 recoverableSet.add(raw.id);
               } else {
@@ -493,7 +513,8 @@ export default function App() {
           setMissingPdfIds((prev) => {
             const next = new Set(prev);
             for (const fm of firestoreMaterials) {
-              if (fm.pdfStoredInFirestore || fm.fileType !== 'pdf') {
+              const isBinaryMat = fm.fileType === 'pdf' || fm.fileType === 'image';
+              if (fm.pdfStoredInFirestore || !isBinaryMat) {
                 next.delete(fm.id);
               }
             }
@@ -502,7 +523,8 @@ export default function App() {
           setRecoverablePdfIds((prev) => {
             const next = new Set(prev);
             for (const fm of firestoreMaterials) {
-              if (fm.pdfStoredInFirestore || fm.fileType !== 'pdf') {
+              const isBinaryMat = fm.fileType === 'pdf' || fm.fileType === 'image';
+              if (fm.pdfStoredInFirestore || !isBinaryMat) {
                 next.delete(fm.id);
               }
             }
@@ -708,14 +730,16 @@ export default function App() {
 
     const savedItems: CohortMaterial[] = [];
     for (const material of materials) {
-      let pdfBytes: Uint8Array | null = null;
+      let binaryBytes: Uint8Array | null = null;
       if (material.fileType === 'pdf') {
-        pdfBytes = await loadLocalPdfBytes([material.pdfUrl ?? '', material.id]);
+        binaryBytes = await loadLocalPdfBytes([material.pdfUrl ?? '', material.id]);
+      } else if (material.fileType === 'image') {
+        binaryBytes = await loadLocalBinaryBytes([material.pdfUrl ?? '', material.id]);
       }
 
       let firestoreSaved: CohortMaterial;
       try {
-        firestoreSaved = await saveMaterialToFirestore(material, firebaseUser, pdfBytes);
+        firestoreSaved = await saveMaterialToFirestore(material, firebaseUser, binaryBytes);
       } catch (err) {
         if (isQuotaExceededError(err)) {
           throw new Error(
@@ -729,10 +753,10 @@ export default function App() {
       savedItems.push(firestoreSaved);
       setFirestoreMaterialIds((prev) => new Set(prev).add(firestoreSaved.id));
 
-      if (material.fileType === 'pdf' && pdfBytes) {
-        await saveLocalPdfBytes(
+      if ((material.fileType === 'pdf' || material.fileType === 'image') && binaryBytes) {
+        await saveLocalBinaryBytes(
           [firestoreSaved.id, firestoreSaved.pdfUrl ?? ''].filter(Boolean),
-          pdfBytes
+          binaryBytes
         );
       }
 
@@ -777,14 +801,16 @@ export default function App() {
       throw new Error(dict.authVerifyTitle);
     }
 
-    let pdfBytes: Uint8Array | null = null;
+    let binaryBytes: Uint8Array | null = null;
     if (updated.fileType === 'pdf') {
-      pdfBytes = await loadLocalPdfBytes([updated.pdfUrl ?? '', materialId]);
+      binaryBytes = await loadLocalPdfBytes([updated.pdfUrl ?? '', materialId]);
+    } else if (updated.fileType === 'image') {
+      binaryBytes = await loadLocalBinaryBytes([updated.pdfUrl ?? '', materialId]);
     }
 
     let storedItem: CohortMaterial;
     try {
-      storedItem = await updateMaterialInFirestore(materialId, updated, firebaseUser, pdfBytes);
+      storedItem = await updateMaterialInFirestore(materialId, updated, firebaseUser, binaryBytes);
     } catch (err) {
       if (isQuotaExceededError(err)) {
         throw new Error(
@@ -797,6 +823,13 @@ export default function App() {
     }
     setFirestoreMaterialIds((prev) => new Set(prev).add(storedItem.id));
 
+    if ((updated.fileType === 'pdf' || updated.fileType === 'image') && binaryBytes) {
+      await saveLocalBinaryBytes(
+        [storedItem.id, storedItem.pdfUrl ?? ''].filter(Boolean),
+        binaryBytes
+      );
+    }
+
     try {
       await fetch(`/api/cohort-materials/${encodeURIComponent(materialId)}`, {
         method: 'PUT',
@@ -807,9 +840,17 @@ export default function App() {
       // Static deploy fallback
     }
 
+    const isBinaryStored = storedItem.fileType === 'pdf' || storedItem.fileType === 'image';
     setMissingPdfIds((prev) => {
       const next = new Set(prev);
-      if (storedItem.pdfStoredInFirestore || storedItem.fileType !== 'pdf') {
+      if (storedItem.pdfStoredInFirestore || !isBinaryStored) {
+        next.delete(materialId);
+      }
+      return next;
+    });
+    setRecoverablePdfIds((prev) => {
+      const next = new Set(prev);
+      if (storedItem.pdfStoredInFirestore || !isBinaryStored) {
         next.delete(materialId);
       }
       return next;
@@ -962,15 +1003,16 @@ export default function App() {
 
       if (!quotaHit) {
         const orderedMaterials = [...allMaterials].sort((a, b) => {
-          const aPdf = a.fileType === 'pdf' ? 1 : 0;
-          const bPdf = b.fileType === 'pdf' ? 1 : 0;
-          if (aPdf !== bPdf) return aPdf - bPdf;
+          const aBin = a.fileType === 'pdf' || a.fileType === 'image' ? 1 : 0;
+          const bBin = b.fileType === 'pdf' || b.fileType === 'image' ? 1 : 0;
+          if (aBin !== bBin) return aBin - bBin;
           return (a.fileSizeBytes ?? 0) - (b.fileSizeBytes ?? 0);
         });
 
         for (const mat of orderedMaterials) {
           try {
-            if (mat.fileType !== 'pdf') {
+            const isBinaryMat = mat.fileType === 'pdf' || mat.fileType === 'image';
+            if (!isBinaryMat) {
               if (nextFirestoreIds.has(mat.id)) continue;
               const saved = await saveMaterialToFirestore(
                 { ...mat, status: mat.status ?? 'approved' },
@@ -980,14 +1022,17 @@ export default function App() {
               nextFirestoreIds.add(saved.id);
               textSynced += 1;
             } else if (!mat.pdfStoredInFirestore) {
-              const bytes = await resolvePdfBytes(mat.pdfUrl, mat.id);
+              const bytes =
+                mat.fileType === 'image'
+                  ? await resolveMaterialImageBytes(mat.pdfUrl, mat.id)
+                  : await resolvePdfBytes(mat.pdfUrl, mat.id);
               if (bytes) {
                 const saved = await saveMaterialToFirestore(
                   { ...mat, status: mat.status ?? 'approved' },
                   firebaseUser,
                   bytes
                 );
-                await saveLocalPdfBytes([saved.id, saved.pdfUrl ?? ''].filter(Boolean), bytes);
+                await saveLocalBinaryBytes([saved.id, saved.pdfUrl ?? ''].filter(Boolean), bytes);
                 migratedItems.push(saved);
                 nextFirestoreIds.add(saved.id);
                 nextRecoverable.delete(mat.id);
@@ -1063,9 +1108,14 @@ export default function App() {
     setSyncStatusMessage(null);
     setSyncQuotaErrorUrl(null);
     try {
+      const isBinaryMat = mat.fileType === 'pdf' || mat.fileType === 'image';
       const bytes =
-        mat.fileType === 'pdf' ? await resolvePdfBytes(mat.pdfUrl, mat.id) : null;
-      if (mat.fileType === 'pdf' && !bytes) {
+        mat.fileType === 'image'
+          ? await resolveMaterialImageBytes(mat.pdfUrl, mat.id)
+          : mat.fileType === 'pdf'
+          ? await resolvePdfBytes(mat.pdfUrl, mat.id)
+          : null;
+      if (isBinaryMat && !bytes) {
         setSyncStatusMessage(dict.adminMissingBinaryBadge);
         return;
       }
@@ -1074,8 +1124,8 @@ export default function App() {
         firebaseUser,
         bytes
       );
-      if (mat.fileType === 'pdf' && bytes) {
-        await saveLocalPdfBytes([saved.id, saved.pdfUrl ?? ''].filter(Boolean), bytes);
+      if (isBinaryMat && bytes) {
+        await saveLocalBinaryBytes([saved.id, saved.pdfUrl ?? ''].filter(Boolean), bytes);
       }
       setFirestoreMaterialIds((prev) => new Set(prev).add(saved.id));
       setRecoverablePdfIds((prev) => {
@@ -1179,23 +1229,39 @@ export default function App() {
 
   const prepareMaterialPayloads = async (files: CohortMaterial[]) => {
     const payloads = [];
-    let usedPdfBase64Chars = 0;
+    let usedBinaryBase64Chars = 0;
 
     for (const file of files.slice(0, 6)) {
       let pdfBase64: string | undefined;
-      let extractedContent = file.content;
+      let imageBase64: string | undefined;
+      let imageMimeType: string | undefined;
+      let extractedContent = isCorruptedBinaryText(file.content) ? '' : file.content;
 
       if (file.fileType === 'pdf') {
         const bytes = await resolvePdfBytes(file.pdfUrl, file.id);
         if (bytes && bytes.length > 0) {
-          if (canIncludePdfBase64InRequest(bytes.length, usedPdfBase64Chars)) {
+          if (canIncludePdfBase64InRequest(bytes.length, usedBinaryBase64Chars)) {
             pdfBase64 = uint8ToBase64(bytes);
-            usedPdfBase64Chars += estimateBase64Length(bytes.length);
+            usedBinaryBase64Chars += estimateBase64Length(bytes.length);
           } else {
             const clientText = await extractPdfTextClientSide(bytes, 12000);
             if (clientText) {
               extractedContent = clientText;
             }
+          }
+        }
+      } else if (isImageMaterialRecord(file)) {
+        const rawBytes = await resolveMaterialImageBytes(file.pdfUrl, file.id);
+        if (rawBytes && rawBytes.length > 0) {
+          const detectedMime =
+            detectImageMimeFromBytes(rawBytes) ??
+            detectImageMimeFromFileName(file.fileName) ??
+            'image/jpeg';
+          const prepared = await compressImageBytesForAi(rawBytes, detectedMime, 1800, 900_000);
+          if (canIncludePdfBase64InRequest(prepared.bytes.length, usedBinaryBase64Chars)) {
+            imageBase64 = uint8ToBase64(prepared.bytes);
+            imageMimeType = prepared.mimeType;
+            usedBinaryBase64Chars += estimateBase64Length(prepared.bytes.length);
           }
         }
       }
@@ -1211,6 +1277,7 @@ export default function App() {
         summaryFr: file.summaryFr,
         pdfUrl: file.pdfUrl,
         ...(pdfBase64 ? { pdfBase64 } : {}),
+        ...(imageBase64 ? { imageBase64, imageMimeType } : {}),
       });
     }
     return payloads;
@@ -1477,23 +1544,33 @@ export default function App() {
       const validModuleIds = new Set(ACADEMIC_MODULES.map((m) => m.id));
       const newTasks: StudyTaskItem[] = data.tasks
         .filter((item: any) => item && typeof item.title === 'string' && item.title.trim())
-        .map((item: any, idx: number) => ({
-          id: `task_ai_${Date.now()}_${idx}`,
-          moduleId: validModuleIds.has(item.moduleId) ? item.moduleId : activeModule.id,
-          title: item.title.trim(),
-          dueDate:
-            typeof item.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate)
-              ? item.dueDate
-              : new Date().toISOString().slice(0, 10),
-          priority: (['high', 'medium', 'normal'].includes(item.priority)
-            ? item.priority
-            : 'medium') as StudyTaskPriority,
-          kind: (['cours', 'td', 'devoir', 'examen', 'revision'].includes(item.kind)
-            ? item.kind
-            : 'revision') as StudyTaskKind,
-          completed: false,
-          createdAtMs: Date.now() + idx,
-        }));
+        .map((item: any, idx: number) => {
+          const validTime = sanitizeScheduleTime(item.dueTime);
+          const rawDuration = Number(item.durationMinutes);
+          const durationMinutes =
+            Number.isFinite(rawDuration) && rawDuration >= 15 && rawDuration <= 240
+              ? Math.round(rawDuration)
+              : undefined;
+          return {
+            id: `task_ai_${Date.now()}_${idx}`,
+            moduleId: validModuleIds.has(item.moduleId) ? item.moduleId : activeModule.id,
+            title: item.title.trim(),
+            dueDate:
+              typeof item.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate)
+                ? item.dueDate
+                : new Date().toISOString().slice(0, 10),
+            ...(validTime ? { dueTime: validTime } : {}),
+            ...(durationMinutes ? { durationMinutes } : {}),
+            priority: (['high', 'medium', 'normal'].includes(item.priority)
+              ? item.priority
+              : 'medium') as StudyTaskPriority,
+            kind: (['cours', 'td', 'devoir', 'examen', 'revision'].includes(item.kind)
+              ? item.kind
+              : 'revision') as StudyTaskKind,
+            completed: false,
+            createdAtMs: Date.now() + idx,
+          };
+        });
 
       updateStudyTasks((prev) => [...newTasks, ...prev]);
     } catch (err) {
@@ -2139,6 +2216,7 @@ export default function App() {
               ) : (
                 <div className="space-y-3.5">
                   {visibleMaterials.map((item, idx) => {
+                    const isImageMat = isImageMaterialRecord(item);
                     const sizeKb = Math.max(
                       1,
                       Math.round((item.fileSizeBytes ?? formatBytesApprox(item.content)) / 1024)
@@ -2174,6 +2252,11 @@ export default function App() {
                                 PDF{item.pageCount && item.pageCount > 0 ? ` · ${item.pageCount}p` : ''}
                               </span>
                             )}
+                            {isImageMat && (
+                              <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                                IMG
+                              </span>
+                            )}
                             <span aria-hidden="true">·</span>
                             <span>Promo {item.cohortYear}</span>
                             <span aria-hidden="true">·</span>
@@ -2187,6 +2270,8 @@ export default function App() {
                               <FileCode className="w-4 h-4 text-blue-600 shrink-0" />
                             ) : item.fileType === 'pdf' ? (
                               <FileText className="w-4 h-4 text-rose-600 shrink-0" />
+                            ) : isImageMat ? (
+                              <ImageIcon className="w-4 h-4 text-emerald-600 shrink-0" />
                             ) : (
                               <FileText className="w-4 h-4 text-blue-600 shrink-0" />
                             )}
@@ -2633,6 +2718,19 @@ export default function App() {
         material={readerMaterial}
         uiLang={uiLang}
         dict={dict}
+        canManageCurrent={Boolean(
+          readerMaterial &&
+            canManageMaterial(
+              readerMaterial,
+              authUser?.uid ?? null,
+              Boolean(authUser?.isAdmin)
+            )
+        )}
+        onReuploadCorrupted={(mat) => {
+          setReaderMaterial(null);
+          setEditingMaterial(mat);
+          setIsUploadOpen(true);
+        }}
         onClose={() => {
           const closedMat = readerMaterial;
           setReaderMaterial(null);

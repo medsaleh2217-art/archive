@@ -7,13 +7,25 @@ import type {
   MaterialFileType,
 } from '../types';
 import type { UiDictionary } from '../utils/i18n';
-import { deriveTitleFromFileName, sanitizeFileName } from '../utils/studyLogic';
-import { loadLocalPdfBytes, normalizePdfBytes, saveLocalPdfBytes } from '../utils/pdfStorage';
+import {
+  deriveTitleFromFileName,
+  detectImageMimeFromBytes,
+  detectImageMimeFromFileName,
+  isImageFileName,
+  sanitizeFileName,
+} from '../utils/studyLogic';
+import {
+  loadLocalBinaryBytes,
+  loadLocalPdfBytes,
+  normalizePdfBytes,
+  saveLocalBinaryBytes,
+  saveLocalPdfBytes,
+} from '../utils/pdfStorage';
 
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
 const CODE_EXTENSIONS = new Set(['py', 'java', 'js', 'ts', 'html', 'css', 'sql', 'sh', 'c', 'h']);
 const ACCEPTED_FILE_ATTR =
-  '.pdf,.md,.txt,.py,.java,.js,.ts,.html,.css,.sql,.sh,.c,.h,application/pdf';
+  '.pdf,.jpg,.jpeg,.png,.webp,.md,.txt,.py,.java,.js,.ts,.html,.css,.sql,.sh,.c,.h,application/pdf,image/jpeg,image/png,image/webp';
 
 interface BatchFileDraft {
   localId: string;
@@ -187,10 +199,63 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
     };
   };
 
+  const uploadSingleImageFile = async (
+    file: File
+  ): Promise<{ fileUrl: string; fileSizeBytes: number; mimeType: string }> => {
+    if (file.size > MAX_PDF_BYTES) {
+      throw new Error(dict.uploadImageSizeError);
+    }
+    const buffer = await file.arrayBuffer();
+    const rawBytes = new Uint8Array(buffer);
+    const detectedMime =
+      detectImageMimeFromBytes(rawBytes) ??
+      detectImageMimeFromFileName(file.name) ??
+      (file.type === 'image/jpeg' || file.type === 'image/png' || file.type === 'image/webp'
+        ? file.type
+        : null);
+
+    if (!detectedMime || rawBytes.byteLength === 0) {
+      throw new Error(dict.uploadImageTypeError);
+    }
+
+    const ext =
+      detectedMime === 'image/png' ? 'png' : detectedMime === 'image/webp' ? 'webp' : 'jpg';
+    let resolvedUrl = `firestore://image_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    let resolvedSize = rawBytes.byteLength;
+
+    try {
+      const res = await fetch('/api/upload-image', {
+        method: 'POST',
+        headers: { 'Content-Type': detectedMime },
+        body: rawBytes.slice().buffer,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.fileUrl || data?.pdfUrl) {
+          resolvedUrl = String(data.fileUrl || data.pdfUrl);
+        }
+        if (typeof data?.fileSizeBytes === 'number') {
+          resolvedSize = data.fileSizeBytes;
+        }
+      }
+    } catch {
+      // Static/serverless deploy fallback: image bytes persist via IndexedDB + Firestore chunks
+    }
+
+    await saveLocalBinaryBytes([resolvedUrl], rawBytes);
+    return {
+      fileUrl: resolvedUrl,
+      fileSizeBytes: resolvedSize,
+      mimeType: detectedMime,
+    };
+  };
+
   const handleSingleFileLoad = async (file: File) => {
     setError('');
     const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
     const isPdf = file.type === 'application/pdf' || ext === 'pdf';
+    const isImage =
+      file.type.startsWith('image/') || isImageFileName(file.name);
 
     if (isPdf) {
       setIsUploadingPdf(true);
@@ -214,6 +279,32 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
           clearAttachedFile();
         }
         setError(err instanceof Error ? err.message : dict.uploadPdfTypeError);
+      } finally {
+        setIsUploadingPdf(false);
+      }
+      return;
+    }
+
+    if (isImage) {
+      setIsUploadingPdf(true);
+      setFileType('image');
+      setFileName(file.name);
+      setFileSizeBytes(file.size);
+      if (!title.trim()) {
+        setTitle(deriveTitleFromFileName(file.name));
+      }
+
+      try {
+        const uploaded = await uploadSingleImageFile(file);
+        setPdfUrl(uploaded.fileUrl);
+        setFileSizeBytes(uploaded.fileSizeBytes);
+        setPageCount(undefined);
+        setContent('');
+      } catch (err) {
+        if (!isEditMode) {
+          clearAttachedFile();
+        }
+        setError(err instanceof Error ? err.message : dict.uploadImageTypeError);
       } finally {
         setIsUploadingPdf(false);
       }
@@ -264,13 +355,14 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
     const newDrafts: BatchFileDraft[] = files.map((file, index) => {
       const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
       const isPdf = file.type === 'application/pdf' || ext === 'pdf';
+      const isImage = file.type.startsWith('image/') || isImageFileName(file.name);
       return {
         localId: `draft_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`,
         fileName: file.name,
         title: deriveTitleFromFileName(file.name) || file.name,
         category,
         categoryTouched: false,
-        fileType: isPdf ? 'pdf' : detectNonPdfFileType(ext),
+        fileType: isPdf ? 'pdf' : isImage ? 'image' : detectNonPdfFileType(ext),
         content: '',
         fileSizeBytes: file.size,
         summaryFr: '',
@@ -285,6 +377,7 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
         const draftId = newDrafts[idx].localId;
         const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
         const isPdf = file.type === 'application/pdf' || ext === 'pdf';
+        const isImage = file.type.startsWith('image/') || isImageFileName(file.name);
 
         try {
           if (isPdf) {
@@ -295,6 +388,20 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
                   ? {
                       ...item,
                       pdfUrl: uploaded.pdfUrl,
+                      fileSizeBytes: uploaded.fileSizeBytes,
+                      status: 'ready',
+                    }
+                  : item
+              )
+            );
+          } else if (isImage) {
+            const uploaded = await uploadSingleImageFile(file);
+            setBatchItems((prev) =>
+              prev.map((item) =>
+                item.localId === draftId
+                  ? {
+                      ...item,
+                      pdfUrl: uploaded.fileUrl,
                       fileSizeBytes: uploaded.fileSizeBytes,
                       status: 'ready',
                     }
@@ -394,14 +501,20 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
         for (let i = 0; i < readyItems.length; i++) {
           const item = readyItems[i];
           const isPdf = item.fileType === 'pdf';
+          const isImage = item.fileType === 'image';
+          const isBinary = isPdf || isImage;
           const resolvedFileName =
             item.fileName.trim() ||
             sanitizeFileName(
-              `${item.title.trim()}.${isPdf ? 'pdf' : item.fileType === 'code' ? 'txt' : 'md'}`
+              `${item.title.trim()}.${isPdf ? 'pdf' : isImage ? 'jpg' : item.fileType === 'code' ? 'txt' : 'md'}`
             );
           const resolvedSummary =
             item.summaryFr.trim() ||
-            (isPdf ? `Document PDF — ${resolvedFileName}` : item.title.trim());
+            (isPdf
+              ? `Document PDF — ${resolvedFileName}`
+              : isImage
+              ? `Image — ${resolvedFileName}`
+              : item.title.trim());
 
           const material: CohortMaterial = {
             id: `mat_${baseNow}_${i}_${Math.random().toString(36).slice(2, 7)}`,
@@ -411,8 +524,8 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
             cohortYear: cohortYear.trim() || '2025-2026',
             fileType: item.fileType,
             fileName: resolvedFileName,
-            content: item.content.trim(),
-            ...(isPdf && item.pdfUrl ? { pdfUrl: item.pdfUrl } : {}),
+            content: isBinary ? '' : item.content.trim(),
+            ...(isBinary && item.pdfUrl ? { pdfUrl: item.pdfUrl } : {}),
             ...(typeof item.fileSizeBytes === 'number'
               ? { fileSizeBytes: item.fileSizeBytes }
               : {}),
@@ -425,10 +538,12 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
             createdAtMs: baseNow + i,
           };
 
-          if (isPdf && item.pdfUrl) {
-            const cached = await loadLocalPdfBytes([item.pdfUrl]);
+          if (isBinary && item.pdfUrl) {
+            const cached = isPdf
+              ? await loadLocalPdfBytes([item.pdfUrl])
+              : await loadLocalBinaryBytes([item.pdfUrl]);
             if (cached) {
-              await saveLocalPdfBytes([material.id, item.pdfUrl], cached);
+              await saveLocalBinaryBytes([material.id, item.pdfUrl], cached);
             }
           }
 
@@ -447,7 +562,9 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
     }
 
     const isPdf = fileType === 'pdf';
-    if (isPdf) {
+    const isImage = fileType === 'image';
+    const isBinary = isPdf || isImage;
+    if (isBinary) {
       if (!title.trim() || !pdfUrl) {
         setError(dict.uploadPdfValidationError);
         return;
@@ -462,7 +579,9 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
     try {
       const resolvedFileName =
         fileName.trim() ||
-        sanitizeFileName(`${title.trim()}.${isPdf ? 'pdf' : fileType === 'code' ? 'txt' : 'md'}`);
+        sanitizeFileName(
+          `${title.trim()}.${isPdf ? 'pdf' : isImage ? 'jpg' : fileType === 'code' ? 'txt' : 'md'}`
+        );
 
       const resolvedSummary =
         summaryFr.trim() ||
@@ -472,6 +591,8 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
                 ? ` (${pageCount} ${pageCount === 1 ? 'page' : 'pages'})`
                 : ''
             } — ${resolvedFileName}`
+          : isImage
+          ? `Image — ${resolvedFileName}`
           : title.trim());
 
       if (editingMaterial) {
@@ -483,17 +604,19 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
           cohortYear: cohortYear.trim() || '2025-2026',
           fileType,
           fileName: resolvedFileName,
-          content: isPdf ? '' : content.trim(),
-          pdfUrl: isPdf ? pdfUrl : undefined,
+          content: isBinary ? '' : content.trim(),
+          pdfUrl: isBinary ? pdfUrl : undefined,
           fileSizeBytes: typeof fileSizeBytes === 'number' ? fileSizeBytes : undefined,
           pageCount: isPdf && typeof pageCount === 'number' && pageCount > 0 ? pageCount : undefined,
           summaryFr: resolvedSummary,
         };
 
-        if (isPdf && pdfUrl) {
-          const cached = await loadLocalPdfBytes([pdfUrl, editingMaterial.id]);
+        if (isBinary && pdfUrl) {
+          const cached = isPdf
+            ? await loadLocalPdfBytes([pdfUrl, editingMaterial.id])
+            : await loadLocalBinaryBytes([pdfUrl, editingMaterial.id]);
           if (cached) {
-            await saveLocalPdfBytes([editingMaterial.id, pdfUrl], cached);
+            await saveLocalBinaryBytes([editingMaterial.id, pdfUrl], cached);
           }
         }
 
@@ -510,10 +633,10 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
         cohortYear: cohortYear.trim() || '2025-2026',
         fileType,
         fileName: resolvedFileName,
-        content: content.trim(),
-        ...(isPdf && pdfUrl ? { pdfUrl } : {}),
+        content: isBinary ? '' : content.trim(),
+        ...(isBinary && pdfUrl ? { pdfUrl } : {}),
         ...(typeof fileSizeBytes === 'number' ? { fileSizeBytes } : {}),
-        ...(typeof pageCount === 'number' && pageCount > 0 ? { pageCount } : {}),
+        ...(isPdf && typeof pageCount === 'number' && pageCount > 0 ? { pageCount } : {}),
         summaryFr: resolvedSummary,
         ownerId,
         ownerName,
@@ -523,10 +646,12 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
         createdAtMs: Date.now(),
       };
 
-      if (isPdf && pdfUrl) {
-        const cached = await loadLocalPdfBytes([pdfUrl]);
+      if (isBinary && pdfUrl) {
+        const cached = isPdf
+          ? await loadLocalPdfBytes([pdfUrl])
+          : await loadLocalBinaryBytes([pdfUrl]);
         if (cached) {
-          await saveLocalPdfBytes([newMaterial.id, pdfUrl], cached);
+          await saveLocalBinaryBytes([newMaterial.id, pdfUrl], cached);
         }
       }
 
@@ -677,10 +802,16 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
                           className={`px-2 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase shrink-0 ${
                             item.fileType === 'pdf'
                               ? 'bg-rose-100 text-rose-700'
-                              : 'bg-blue-100 text-blue-700'
+                              : item.fileType === 'image'
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-blue-100 text-blue-700'
                           }`}
                         >
-                          {item.fileType === 'pdf' ? 'PDF' : item.fileType}
+                          {item.fileType === 'pdf'
+                            ? 'PDF'
+                            : item.fileType === 'image'
+                              ? 'IMG'
+                              : item.fileType}
                         </span>
                         <span className="text-xs font-mono text-slate-600 truncate">
                           {item.fileName}
@@ -778,12 +909,22 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
                 >
                   {isEditMode ? dict.editFilePickerLabel : dict.uploadFilePickerLabel}
                 </label>
-                {fileType === 'pdf' && pdfUrl ? (
+                {(fileType === 'pdf' || fileType === 'image') && pdfUrl ? (
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-3 px-4 py-3 bg-rose-50/70 border border-rose-200 rounded-2xl">
+                    <div
+                      className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border ${
+                        fileType === 'pdf'
+                          ? 'bg-rose-50/70 border-rose-200'
+                          : 'bg-emerald-50/70 border-emerald-200'
+                      }`}
+                    >
                       <div className="flex items-center gap-3 min-w-0 ltr-academic text-left" dir="ltr">
-                        <div className="w-9 h-9 rounded-xl bg-rose-600 text-white text-xs font-bold font-mono flex items-center justify-center shrink-0">
-                          PDF
+                        <div
+                          className={`w-9 h-9 rounded-xl text-white text-xs font-bold font-mono flex items-center justify-center shrink-0 ${
+                            fileType === 'pdf' ? 'bg-rose-600' : 'bg-emerald-600'
+                          }`}
+                        >
+                          {fileType === 'pdf' ? 'PDF' : 'IMG'}
                         </div>
                         <div className="min-w-0">
                           <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
@@ -793,13 +934,18 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
                             {typeof fileSizeBytes === 'number' && (
                               <span>{Math.max(1, Math.round(fileSizeBytes / 1024))} Ko</span>
                             )}
-                            {pageCount && pageCount > 0 && (
+                            {fileType === 'pdf' && pageCount && pageCount > 0 && (
                               <span>
                                 · {pageCount} {pageCount === 1 ? 'page' : 'pages'}
                               </span>
                             )}
-                            <span dir="auto" className="font-sans text-rose-700 font-medium">
-                              · {dict.uploadPdfReady}
+                            <span
+                              dir="auto"
+                              className={`font-sans font-medium ${
+                                fileType === 'pdf' ? 'text-rose-700' : 'text-emerald-700'
+                              }`}
+                            >
+                              · {fileType === 'pdf' ? dict.uploadPdfReady : dict.uploadImageReady}
                             </span>
                           </p>
                         </div>
@@ -808,7 +954,11 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
                         type="button"
                         onClick={clearAttachedFile}
                         aria-label={dict.uploadCancel}
-                        className="w-8 h-8 rounded-full bg-white hover:bg-rose-100 text-rose-600 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                        className={`w-8 h-8 rounded-full bg-white flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                          fileType === 'pdf'
+                            ? 'hover:bg-rose-100 text-rose-600'
+                            : 'hover:bg-emerald-100 text-emerald-600'
+                        }`}
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -845,7 +995,9 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
                     )}
                     <span className="truncate">
                       {isUploadingPdf
-                        ? dict.uploadPdfProcessing
+                        ? fileType === 'image'
+                          ? dict.uploadImageProcessing
+                          : dict.uploadPdfProcessing
                         : fileName ||
                           (isEditMode ? dict.editFilePickerLabel : dict.uploadFilePickerLabel)}
                     </span>
@@ -879,7 +1031,7 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
                 />
               </div>
 
-              {fileType !== 'pdf' && (
+              {fileType !== 'pdf' && fileType !== 'image' && (
                 <div>
                   <label
                     htmlFor="upload-content"

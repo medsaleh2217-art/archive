@@ -8,8 +8,14 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { extractText } from 'unpdf';
 import {
   buildMistralCandidateModels,
+  detectImageMimeFromBytes,
+  detectImageMimeFromFileName,
+  extractCleanAiErrorMessage,
+  isCorruptedBinaryText,
+  isImageFileName,
   isMistralTierOrAccessError,
   resolvePodcastAudioPayload,
+  type SupportedImageMime,
 } from './src/utils/studyLogic.ts';
 
 dotenv.config();
@@ -24,6 +30,7 @@ const DATA_DIR = IS_VERCEL ? path.join('/tmp', 'da2i-data') : SEED_DATA_DIR;
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 const MATERIALS_STORE_PATH = path.join(DATA_DIR, 'cohort-materials.json');
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 
 let cachedAiClient: GoogleGenAI | null = null;
 let cachedTtsClient: GoogleGenAI | null = null;
@@ -171,10 +178,69 @@ export function createApiApp(): express.Express {
     }
   );
 
-  // Serve stored PDF files inline (or downloadable via browser)
+  // Upload and store image files (JPEG, PNG, WebP)
+  app.post(
+    '/api/upload-image',
+    express.raw({
+      type: ['image/jpeg', 'image/png', 'image/webp', 'application/octet-stream'],
+      limit: '25mb',
+    }),
+    async (req, res) => {
+      try {
+        let rawBuffer: Buffer | null = null;
+
+        if (Buffer.isBuffer(req.body)) {
+          rawBuffer = req.body;
+        } else if (typeof req.body?.imageBase64 === 'string' && req.body.imageBase64.trim()) {
+          const cleanedBase64 = req.body.imageBase64
+            .replace(/^data:[^;]*;base64,/i, '')
+            .trim();
+          rawBuffer = Buffer.from(cleanedBase64, 'base64');
+        }
+
+        if (!rawBuffer || rawBuffer.length === 0) {
+          res.status(400).json({ error: 'Image payload is required.' });
+          return;
+        }
+
+        if (rawBuffer.length > MAX_IMAGE_BYTES) {
+          res.status(400).json({ error: 'Image exceeds the 12 MB size limit.' });
+          return;
+        }
+
+        const detectedMime = detectImageMimeFromBytes(new Uint8Array(rawBuffer));
+        if (!detectedMime) {
+          res.status(400).json({ error: 'Unsupported or invalid image signature (JPEG/PNG/WebP only).' });
+          return;
+        }
+
+        if (!fs.existsSync(UPLOADS_DIR)) {
+          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+        }
+
+        const ext = detectedMime === 'image/png' ? 'png' : detectedMime === 'image/webp' ? 'webp' : 'jpg';
+        const storedFileName = `img_${Date.now()}_${crypto.randomUUID().slice(0, 8)}.${ext}`;
+        const targetPath = path.join(UPLOADS_DIR, storedFileName);
+        fs.writeFileSync(targetPath, rawBuffer);
+
+        res.status(201).json({
+          fileUrl: `/api/files/${storedFileName}`,
+          fileSizeBytes: rawBuffer.length,
+          mimeType: detectedMime,
+        });
+      } catch (error) {
+        console.error('Image upload error:', error);
+        res.status(500).json({
+          error: error instanceof Error ? error.message : 'Failed to store image file.',
+        });
+      }
+    }
+  );
+
+  // Serve stored PDF and image files inline (or downloadable via browser)
   app.get('/api/files/:fileName', (req, res) => {
     const requested = req.params.fileName;
-    if (!/^[a-zA-Z0-9._-]+\.pdf$/.test(requested)) {
+    if (!/^[a-zA-Z0-9._-]+\.(pdf|jpg|jpeg|png|webp)$/i.test(requested)) {
       res.status(400).json({ error: 'Invalid file name.' });
       return;
     }
@@ -185,7 +251,12 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    res.setHeader('Content-Type', 'application/pdf');
+    const lower = requested.toLowerCase();
+    const contentType = lower.endsWith('.pdf')
+      ? 'application/pdf'
+      : detectImageMimeFromFileName(lower) ?? 'application/octet-stream';
+
+    res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Disposition', `inline; filename="${requested}"`);
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -225,8 +296,9 @@ export function createApiApp(): express.Express {
   app.get('/api/cohort-materials', (_req, res) => {
     const items = readStoredMaterials() as Array<Record<string, unknown>>;
     const enriched = items.map((item) => {
-      if (item?.fileType === 'pdf' && typeof item.pdfUrl === 'string') {
-        const match = /^\/api\/files\/([a-zA-Z0-9._-]+\.pdf)$/.exec(item.pdfUrl);
+      const isBinary = item?.fileType === 'pdf' || item?.fileType === 'image';
+      if (isBinary && typeof item.pdfUrl === 'string') {
+        const match = /^\/api\/files\/([a-zA-Z0-9._-]+\.(?:pdf|jpg|jpeg|png|webp))$/i.exec(item.pdfUrl);
         if (match) {
           const existsOnDisk = Boolean(resolveExistingUploadPath(match[1]));
           return { ...item, serverFileMissing: !existsOnDisk };
@@ -240,9 +312,13 @@ export function createApiApp(): express.Express {
   const sanitizeMaterialRecord = (body: any, forcedId?: string) => {
     const id = forcedId ?? (typeof body?.id === 'string' ? body.id.trim().slice(0, 128) : '');
     const isPdf = body?.fileType === 'pdf';
-    const hasValidPdfUrl =
+    const isImage = body?.fileType === 'image';
+    const isBinary = isPdf || isImage;
+    const hasValidBinaryUrl =
       typeof body?.pdfUrl === 'string' &&
-      /^(\/api\/files\/[a-zA-Z0-9._-]+\.pdf|firestore:\/\/[a-zA-Z0-9._\/-]+)$/.test(body.pdfUrl);
+      /^(\/api\/files\/[a-zA-Z0-9._-]+\.(?:pdf|jpg|jpeg|png|webp)|firestore:\/\/[a-zA-Z0-9._\/-]+)$/i.test(
+        body.pdfUrl
+      );
 
     if (
       !body ||
@@ -250,11 +326,16 @@ export function createApiApp(): express.Express {
       typeof body.moduleId !== 'string' ||
       typeof body.title !== 'string' ||
       !body.title.trim() ||
-      (!isPdf && (typeof body.content !== 'string' || !body.content.trim())) ||
-      (isPdf && !hasValidPdfUrl)
+      (!isBinary && (typeof body.content !== 'string' || !body.content.trim())) ||
+      (isBinary && !hasValidBinaryUrl)
     ) {
       return null;
     }
+
+    const cleanContent =
+      typeof body.content === 'string' && !isCorruptedBinaryText(body.content)
+        ? body.content.slice(0, 80000)
+        : '';
 
     return {
       id,
@@ -262,10 +343,12 @@ export function createApiApp(): express.Express {
       title: body.title.trim().slice(0, 160),
       category: ['cours', 'td', 'devoir', 'examen'].includes(body.category) ? body.category : 'cours',
       cohortYear: typeof body.cohortYear === 'string' ? body.cohortYear.slice(0, 32) : '2025-2026',
-      fileType: ['markdown', 'code', 'text', 'pdf'].includes(body.fileType) ? body.fileType : 'markdown',
+      fileType: ['markdown', 'code', 'text', 'pdf', 'image'].includes(body.fileType)
+        ? body.fileType
+        : 'markdown',
       fileName: typeof body.fileName === 'string' ? body.fileName.slice(0, 140) : 'document.md',
-      content: typeof body.content === 'string' ? body.content.slice(0, 80000) : '',
-      ...(hasValidPdfUrl ? { pdfUrl: body.pdfUrl } : {}),
+      content: cleanContent,
+      ...(hasValidBinaryUrl ? { pdfUrl: body.pdfUrl } : {}),
       ...(typeof body.fileSizeBytes === 'number' && body.fileSizeBytes > 0
         ? { fileSizeBytes: Math.round(body.fileSizeBytes) }
         : {}),
@@ -291,10 +374,10 @@ export function createApiApp(): express.Express {
     };
   };
 
-  const deleteOrphanPdf = (pdfUrl: string | undefined, remainingItems: Array<{ pdfUrl?: string }>) => {
+  const deleteOrphanBinary = (pdfUrl: string | undefined, remainingItems: Array<{ pdfUrl?: string }>) => {
     if (!pdfUrl || typeof pdfUrl !== 'string') return;
     const stillReferenced = remainingItems.some((item) => item.pdfUrl === pdfUrl);
-    const match = /^\/api\/files\/([a-zA-Z0-9._-]+\.pdf)$/.exec(pdfUrl);
+    const match = /^\/api\/files\/([a-zA-Z0-9._-]+\.(?:pdf|jpg|jpeg|png|webp))$/i.exec(pdfUrl);
     if (!stillReferenced && match) {
       const candidatePath = path.join(UPLOADS_DIR, match[1]);
       if (
@@ -304,7 +387,7 @@ export function createApiApp(): express.Express {
         try {
           fs.unlinkSync(candidatePath);
         } catch (err) {
-          console.error('Failed to delete uploaded PDF:', err);
+          console.error('Failed to delete uploaded binary:', err);
         }
       }
     }
@@ -355,7 +438,7 @@ export function createApiApp(): express.Express {
     writeStoredMaterials(next);
 
     if (prevItem?.pdfUrl && prevItem.pdfUrl !== updated.pdfUrl) {
-      deleteOrphanPdf(prevItem.pdfUrl, next);
+      deleteOrphanBinary(prevItem.pdfUrl, next);
     }
 
     res.json({ item: updated });
@@ -376,7 +459,7 @@ export function createApiApp(): express.Express {
       writeStoredMaterials(next);
     }
 
-    deleteOrphanPdf(removedItem?.pdfUrl, next);
+    deleteOrphanBinary(removedItem?.pdfUrl, next);
 
     res.json({ ok: true, deletedId: targetId, removed: Boolean(removedItem) });
   });
@@ -392,6 +475,8 @@ export function createApiApp(): express.Express {
     summaryFr?: string;
     pdfUrl?: string;
     pdfBase64?: string;
+    imageBase64?: string;
+    imageMimeType?: string;
   }
 
   function resolvePdfBufferForMaterial(mat: AiMaterialPayload): Buffer | null {
@@ -415,6 +500,41 @@ export function createApiApp(): express.Express {
     return null;
   }
 
+  function resolveImageDataForMaterial(
+    mat: AiMaterialPayload
+  ): { buffer: Buffer; mimeType: SupportedImageMime } | null {
+    if (typeof mat.pdfUrl === 'string') {
+      const match = /^\/api\/files\/([a-zA-Z0-9._-]+\.(?:jpg|jpeg|png|webp))$/i.exec(mat.pdfUrl.trim());
+      if (match) {
+        const candidatePath = resolveExistingUploadPath(match[1]);
+        if (candidatePath) {
+          const buf = fs.readFileSync(candidatePath);
+          const mime =
+            detectImageMimeFromBytes(new Uint8Array(buf)) ??
+            detectImageMimeFromFileName(match[1]);
+          if (buf.length > 0 && mime) {
+            return { buffer: buf, mimeType: mime };
+          }
+        }
+      }
+    }
+    if (typeof mat.imageBase64 === 'string' && mat.imageBase64.trim()) {
+      const cleaned = mat.imageBase64.replace(/^data:[^;]*;base64,/i, '').trim();
+      const decoded = Buffer.from(cleaned, 'base64');
+      const detectedMime =
+        detectImageMimeFromBytes(new Uint8Array(decoded)) ??
+        (mat.imageMimeType === 'image/jpeg' ||
+        mat.imageMimeType === 'image/png' ||
+        mat.imageMimeType === 'image/webp'
+          ? (mat.imageMimeType as SupportedImageMime)
+          : null);
+      if (decoded.length > 0 && detectedMime) {
+        return { buffer: decoded, mimeType: detectedMime };
+      }
+    }
+    return null;
+  }
+
   function buildGeminiMaterialParts(materials: AiMaterialPayload[]): {
     parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>;
     sourceTitles: string[];
@@ -422,9 +542,12 @@ export function createApiApp(): express.Express {
   } {
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
     const sourceTitles: string[] = [];
-    let totalPdfBytes = 0;
+    let totalBinaryBytes = 0;
     let totalTextChars = 0;
     let usableCount = 0;
+
+    let inlinePdfCount = 0;
+    let inlineImageCount = 0;
 
     for (const mat of materials.slice(0, 8)) {
       if (!mat || typeof mat !== 'object') continue;
@@ -434,14 +557,25 @@ export function createApiApp(): express.Express {
       const cohort = typeof mat.cohortYear === 'string' ? mat.cohortYear : '';
       sourceTitles.push(title);
 
+      const safeContent =
+        typeof mat.content === 'string' && !isCorruptedBinaryText(mat.content)
+          ? mat.content.trim()
+          : '';
+
       if (mat.fileType === 'pdf') {
         const pdfBuffer = resolvePdfBufferForMaterial(mat);
         parts.push({
           text: `\n=== SOURCE DOCUMENT: "${title}" [${category}${cohort ? ` · Promo ${cohort}` : ''} · file: ${fileName}] ===`,
         });
 
-        if (pdfBuffer && pdfBuffer.length > 0 && totalPdfBytes + pdfBuffer.length <= 14 * 1024 * 1024) {
-          totalPdfBytes += pdfBuffer.length;
+        if (
+          pdfBuffer &&
+          pdfBuffer.length > 0 &&
+          inlinePdfCount < 2 &&
+          totalBinaryBytes + pdfBuffer.length <= 3_500_000
+        ) {
+          inlinePdfCount += 1;
+          totalBinaryBytes += pdfBuffer.length;
           usableCount += 1;
           parts.push({
             inlineData: {
@@ -449,10 +583,10 @@ export function createApiApp(): express.Express {
               data: pdfBuffer.toString('base64'),
             },
           });
-        } else if (typeof mat.content === 'string' && mat.content.trim()) {
+        } else if (safeContent) {
           const remaining = Math.max(0, 24000 - totalTextChars);
           if (remaining > 0) {
-            const slice = mat.content.trim().slice(0, remaining);
+            const slice = safeContent.slice(0, remaining);
             totalTextChars += slice.length;
             usableCount += 1;
             parts.push({ text: slice });
@@ -463,11 +597,45 @@ export function createApiApp(): express.Express {
         continue;
       }
 
-      const rawText = typeof mat.content === 'string' ? mat.content.trim() : '';
-      if (rawText) {
+      if (mat.fileType === 'image' || isImageFileName(fileName)) {
+        const imageData = resolveImageDataForMaterial(mat);
+        parts.push({
+          text: `\n=== SOURCE IMAGE DOCUMENT: "${title}" [${category}${cohort ? ` · Promo ${cohort}` : ''} · file: ${fileName}] ===\nCarefully inspect every line of text, question, SQL query, code snippet, table, schema, or mathematical formula visible inside this image.`,
+        });
+
+        if (
+          imageData &&
+          imageData.buffer.length > 0 &&
+          inlineImageCount < 4 &&
+          totalBinaryBytes + imageData.buffer.length <= 3_500_000
+        ) {
+          inlineImageCount += 1;
+          totalBinaryBytes += imageData.buffer.length;
+          usableCount += 1;
+          parts.push({
+            inlineData: {
+              mimeType: imageData.mimeType,
+              data: imageData.buffer.toString('base64'),
+            },
+          });
+        } else if (safeContent) {
+          const remaining = Math.max(0, 24000 - totalTextChars);
+          if (remaining > 0) {
+            const slice = safeContent.slice(0, remaining);
+            totalTextChars += slice.length;
+            usableCount += 1;
+            parts.push({ text: slice });
+          }
+        } else if (typeof mat.summaryFr === 'string' && mat.summaryFr.trim()) {
+          parts.push({ text: `Summary: ${mat.summaryFr.trim()}` });
+        }
+        continue;
+      }
+
+      if (safeContent) {
         const remaining = Math.max(0, 24000 - totalTextChars);
         if (remaining > 0) {
-          const slice = rawText.slice(0, remaining);
+          const slice = safeContent.slice(0, remaining);
           totalTextChars += slice.length;
           usableCount += 1;
           parts.push({
@@ -493,8 +661,15 @@ export function createApiApp(): express.Express {
         message: 'Limite de requêtes IA atteinte temporairement. Réessayez dans quelques instants.',
       };
     }
-    if (raw && raw.length < 220 && !raw.startsWith('{')) {
-      return { status: 500, message: raw };
+    const clean = extractCleanAiErrorMessage(raw);
+    if (/API_KEY_INVALID|API key not valid|GEMINI_API_KEY is not configured/i.test(clean)) {
+      return {
+        status: 503,
+        message: 'مفتاح Gemini API غير صالح أو غير مضاف في إعدادات الخادم (GEMINI_API_KEY).',
+      };
+    }
+    if (clean) {
+      return { status: 500, message: clean };
     }
     return { status: 500, message: fallbackMsg };
   }
@@ -870,16 +1045,18 @@ Structure and clarify these ideas strictly grounded in the document:
       const langLabel = uiLang === 'ar' ? 'Arabic with French module/document titles' : 'French';
       const response = await generateContentWithFallback(ai, {
         contents: `Today is ${todayIso || new Date().toISOString().slice(0, 10)}.
-Create 3 to 5 concrete revision tasks based ONLY on the student's uploaded materials below:
+Create 4 to 6 concrete timed revision sessions (a realistic daily time schedule) based ONLY on the student's uploaded materials below:
 ${JSON.stringify(list).slice(0, 12000)}
 
-Existing tasks (avoid duplicates):
+Existing tasks (avoid duplicates and overlapping slots):
 ${JSON.stringify(Array.isArray(existingTasks) ? existingTasks.slice(0, 15) : [])}
 
 Rules:
 - Each task must reference an exact moduleId from the materials list above.
 - Write title in ${langLabel}.
-- dueDate format YYYY-MM-DD (starting today or within the next 7 days).
+- dueDate format YYYY-MM-DD (spread across today and the next 3-5 days).
+- dueTime format HH:MM (24h, e.g. "09:00", "11:00", "15:00", "18:30", non-overlapping on the same day).
+- durationMinutes: integer 45, 60, or 90.
 - priority must be one of: high, medium, normal.
 - kind must be one of: cours, td, devoir, examen, revision.`,
         config: {
@@ -896,10 +1073,12 @@ Rules:
                     moduleId: { type: Type.STRING },
                     title: { type: Type.STRING },
                     dueDate: { type: Type.STRING },
+                    dueTime: { type: Type.STRING },
+                    durationMinutes: { type: Type.INTEGER },
                     priority: { type: Type.STRING },
                     kind: { type: Type.STRING },
                   },
-                  required: ['moduleId', 'title', 'dueDate', 'priority', 'kind'],
+                  required: ['moduleId', 'title', 'dueDate', 'dueTime', 'durationMinutes', 'priority', 'kind'],
                 },
               },
             },
@@ -908,7 +1087,7 @@ Rules:
         },
       });
 
-      const parsed = JSON.parse((response.text ?? '{"tasks":[]}').trim());
+      const parsed = extractJsonObject((response.text ?? '{"tasks":[]}').trim());
       res.json({ tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [] });
     } catch (error) {
       console.error('AI Study Plan error:', error);
@@ -936,6 +1115,11 @@ Rules:
       sourceTitles.push(title);
 
       let extractedBody = '';
+      const safeContent =
+        typeof mat.content === 'string' && !isCorruptedBinaryText(mat.content)
+          ? mat.content.trim()
+          : '';
+
       if (mat.fileType === 'pdf') {
         const pdfBuffer = resolvePdfBufferForMaterial(mat);
         if (pdfBuffer && pdfBuffer.length > 0) {
@@ -946,14 +1130,18 @@ Rules:
             console.warn(`PDF text extraction fallback for ${fileName}:`, pdfErr);
           }
         }
-        if (!extractedBody && typeof mat.content === 'string' && mat.content.trim()) {
-          extractedBody = mat.content.trim();
+        if (!extractedBody && safeContent) {
+          extractedBody = safeContent;
         }
         if (!extractedBody && typeof mat.summaryFr === 'string' && mat.summaryFr.trim()) {
           extractedBody = `Résumé : ${mat.summaryFr.trim()}`;
         }
-      } else if (typeof mat.content === 'string' && mat.content.trim()) {
-        extractedBody = mat.content.trim();
+      } else if (mat.fileType === 'image' || isImageFileName(fileName)) {
+        if (safeContent) {
+          extractedBody = safeContent;
+        }
+      } else if (safeContent) {
+        extractedBody = safeContent;
       }
 
       if (extractedBody) {
@@ -1010,7 +1198,7 @@ Rules:
         headers: {
           authorization: `Bearer ${apiKey}`,
         },
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(2500),
       });
       if (!response.ok) return [];
       const payload = (await response.json().catch(() => ({}))) as {
@@ -1031,7 +1219,7 @@ Rules:
     instructionText: string
   ): Promise<{ parsed: any; modelUsed: string }> {
     const discoveredIds = await discoverMistralModels(apiKey);
-    const candidateModels = buildMistralCandidateModels(discoveredIds).slice(0, 8);
+    const candidateModels = buildMistralCandidateModels(discoveredIds).slice(0, 2);
     let lastError = 'Mistral API error';
     let lastStatus = 500;
     let lastIsTierOrQuota = false;
@@ -1056,7 +1244,7 @@ Rules:
               },
             ],
           }),
-          signal: AbortSignal.timeout(25000),
+          signal: AbortSignal.timeout(9000),
         });
       } catch (fetchErr) {
         lastError = fetchErr instanceof Error ? fetchErr.message : 'Mistral network timeout';
@@ -1087,6 +1275,9 @@ Rules:
       lastStatus = response.status;
       lastIsTierOrQuota = tierOrAccess;
 
+      if (response.status === 401) {
+        throw new MistralApiError(errMsg, response.status, true);
+      }
       if (tierOrAccess) {
         continue;
       }
@@ -1101,71 +1292,98 @@ Rules:
     podcastPrompt: string
   ): Promise<{ parsed: any; sourceTitles: string[]; modelUsed: string }> {
     const built = buildGeminiMaterialParts(materialList);
-    if (built.usableCount === 0) {
+    const ai = getAiClient();
+
+    const podcastConfig = {
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          titleFr: { type: Type.STRING },
+          titleAr: { type: Type.STRING },
+          overviewFr: { type: Type.STRING },
+          overviewAr: { type: Type.STRING },
+          turns: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                id: { type: Type.STRING },
+                speaker: { type: Type.STRING },
+                chapterTitleFr: { type: Type.STRING },
+                chapterTitleAr: { type: Type.STRING },
+                textFr: { type: Type.STRING },
+                textAr: { type: Type.STRING },
+                slideBulletFr: { type: Type.STRING },
+                slideBulletAr: { type: Type.STRING },
+                codeOrFormula: { type: Type.STRING },
+              },
+              required: [
+                'id',
+                'speaker',
+                'chapterTitleFr',
+                'chapterTitleAr',
+                'textFr',
+                'textAr',
+                'slideBulletFr',
+                'slideBulletAr',
+              ],
+            },
+          },
+          keyTakeawaysFr: { type: Type.ARRAY, items: { type: Type.STRING } },
+          keyTakeawaysAr: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: [
+          'titleFr',
+          'titleAr',
+          'overviewFr',
+          'overviewAr',
+          'turns',
+          'keyTakeawaysFr',
+          'keyTakeawaysAr',
+        ],
+      },
+    };
+
+    const runWithParts = async (parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>) => {
+      const response = await generateContentWithFallback(ai, {
+        contents: {
+          parts: [...parts, { text: podcastPrompt }],
+        },
+        config: podcastConfig,
+      });
+      return extractJsonObject((response.text ?? '{}').trim());
+    };
+
+    if (built.usableCount > 0) {
+      try {
+        const parsed = await runWithParts(built.parts);
+        return {
+          parsed,
+          sourceTitles: built.sourceTitles,
+          modelUsed: 'gemini-3.5-flash-lite',
+        };
+      } catch (primaryErr) {
+        const msg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr ?? '');
+        const shouldRetryTextOnly =
+          /INVALID_ARGUMENT|400|document|pdf|page|SyntaxError|JSON|Unexpected/i.test(msg);
+        if (!shouldRetryTextOnly) {
+          throw primaryErr;
+        }
+        console.warn('Gemini inline PDF podcast failed; retrying text-only extraction:', msg);
+      }
+    }
+
+    const textBuilt = await buildMistralMaterialText(materialList);
+    if (textBuilt.usableCount === 0 || !textBuilt.corpusText.trim()) {
       throw new Error('READABLE_MATERIAL_EMPTY');
     }
 
-    const ai = getAiClient();
-    const response = await generateContentWithFallback(ai, {
-      contents: {
-        parts: [...built.parts, { text: podcastPrompt }],
-      },
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            titleFr: { type: Type.STRING },
-            titleAr: { type: Type.STRING },
-            overviewFr: { type: Type.STRING },
-            overviewAr: { type: Type.STRING },
-            turns: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  id: { type: Type.STRING },
-                  speaker: { type: Type.STRING },
-                  chapterTitleFr: { type: Type.STRING },
-                  chapterTitleAr: { type: Type.STRING },
-                  textFr: { type: Type.STRING },
-                  textAr: { type: Type.STRING },
-                  slideBulletFr: { type: Type.STRING },
-                  slideBulletAr: { type: Type.STRING },
-                  codeOrFormula: { type: Type.STRING },
-                },
-                required: [
-                  'id',
-                  'speaker',
-                  'chapterTitleFr',
-                  'chapterTitleAr',
-                  'textFr',
-                  'textAr',
-                  'slideBulletFr',
-                  'slideBulletAr',
-                ],
-              },
-            },
-            keyTakeawaysFr: { type: Type.ARRAY, items: { type: Type.STRING } },
-            keyTakeawaysAr: { type: Type.ARRAY, items: { type: Type.STRING } },
-          },
-          required: [
-            'titleFr',
-            'titleAr',
-            'overviewFr',
-            'overviewAr',
-            'turns',
-            'keyTakeawaysFr',
-            'keyTakeawaysAr',
-          ],
-        },
-      },
-    });
-
+    const parsed = await runWithParts([{ text: textBuilt.corpusText }]);
     return {
-      parsed: extractJsonObject((response.text ?? '{}').trim()),
-      sourceTitles: built.sourceTitles,
+      parsed,
+      sourceTitles: textBuilt.sourceTitles,
       modelUsed: 'gemini-3.5-flash-lite',
     };
   }
@@ -1232,7 +1450,9 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
       let sourceTitles: string[] = [];
       let engineUsed: 'mistral' | 'gemini' = requestedEngine;
 
-      if (requestedEngine === 'mistral') {
+      const hasVisualImages = materialList.some((m) => resolveImageDataForMaterial(m) !== null);
+
+      if (requestedEngine === 'mistral' && !(hasVisualImages && process.env.GEMINI_API_KEY?.trim())) {
         const mistralKey = process.env.MISTRAL_API_KEY?.trim();
         const geminiKey = process.env.GEMINI_API_KEY?.trim();
         if (!mistralKey) {

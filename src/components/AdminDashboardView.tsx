@@ -377,12 +377,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             {filteredAll.map((item) => {
               const mod = moduleMap.get(item.moduleId);
               const effStatus = getEffectiveMaterialStatus(item);
+              const isBinary = item.fileType === 'pdf' || item.fileType === 'image';
               const isInFirebase =
-                item.fileType !== 'pdf' || Boolean(item.pdfStoredInFirestore);
+                !isBinary || Boolean(item.pdfStoredInFirestore);
               const isRecoverableInBrowser =
-                !isInFirebase && item.fileType === 'pdf' && recoverablePdfIds.has(item.id);
+                !isInFirebase && isBinary && recoverablePdfIds.has(item.id);
               const isMissingBinary =
-                !isInFirebase && !isRecoverableInBrowser && item.fileType === 'pdf' && missingPdfIds.has(item.id);
+                !isInFirebase && !isRecoverableInBrowser && isBinary && missingPdfIds.has(item.id);
 
               return (
                 <article

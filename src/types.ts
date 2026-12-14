@@ -2,7 +2,7 @@ export type UiLang = 'ar' | 'fr';
 
 export type MaterialCategory = 'cours' | 'td' | 'devoir' | 'examen';
 
-export type MaterialFileType = 'markdown' | 'code' | 'text' | 'pdf';
+export type MaterialFileType = 'markdown' | 'code' | 'text' | 'pdf' | 'image';
 
 export type ProgrammingLang =
   | 'python'
@@ -159,6 +159,7 @@ export interface StudyTaskItem {
   title: string;
   dueDate: string;
   dueTime?: string;
+  durationMinutes?: number;
   priority: StudyTaskPriority;
   kind: StudyTaskKind;
   completed: boolean;

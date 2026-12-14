@@ -107,7 +107,19 @@ export interface UiDictionary {
   uploadPdfSizeError: string;
   uploadPdfTypeError: string;
   uploadPdfValidationError: string;
+  uploadImageProcessing: string;
+  uploadImageReady: string;
+  uploadImageSizeError: string;
+  uploadImageTypeError: string;
   readerPdfUnavailable: string;
+  readerImageUnavailable: string;
+  readerCorruptedImageTitle: string;
+  readerCorruptedImageDesc: string;
+  readerReuploadImageBtn: string;
+  readerImageZoomIn: string;
+  readerImageZoomOut: string;
+  readerImageRotate: string;
+  readerImageReset: string;
   archiveStatusLabel: string;
   frenchCurriculumNotice: string;
   aiErrorPrefix: string;
@@ -163,6 +175,9 @@ export interface UiDictionary {
   plannerFilterCompleted: string;
   plannerEmptyTitle: string;
   plannerEmptyDesc: string;
+  plannerDurationLabel: string;
+  plannerTodayBadge: string;
+  plannerFlexibleTime: string;
   pomodoroLabel: string;
   pomodoroStart: string;
   pomodoroPause: string;
@@ -300,7 +315,7 @@ const AR_DICT: UiDictionary = {
   editFile: 'تعديل',
   editModalTitle: 'تعديل بيانات الملف',
   editSubmit: 'حفظ التعديلات',
-  editFilePickerLabel: 'تغيير الملف (اختياري) — PDF أو نص أو كود',
+  editFilePickerLabel: 'تغيير الملف (اختياري) — PDF أو صورة (JPEG/PNG) أو نص أو كود',
   deleteFile: 'حذف',
   deleteFileAriaPrefix: 'حذف الملف',
   deleteConfirmTitle: 'تأكيد حذف الملف',
@@ -349,7 +364,7 @@ const AR_DICT: UiDictionary = {
   uploadTitlePlaceholder: 'مثال: TD 04 : Piles et Files en Python',
   uploadCategoryLabel: 'التصنيف',
   uploadCohortLabel: 'الدفعة',
-  uploadFilePickerLabel: 'اختيار ملف أو عدة ملفات دفعة واحدة (.pdf, .md, .txt, .py, .java, .sql, .sh, .c)',
+  uploadFilePickerLabel: 'اختيار ملف أو عدة ملفات (.pdf, .jpg, .jpeg, .png, .md, .txt, .py, .java, .sql)',
   uploadContentLabel: 'محتوى الدرس أو التمرين',
   uploadContentPlaceholder: 'الصق نص المحاضرة أو تمرين الـ TD أو الكود هنا...',
   uploadSummaryLabel: 'ملخص قصير للأفكار الأساسية',
@@ -366,8 +381,20 @@ const AR_DICT: UiDictionary = {
   uploadPdfReady: 'ملف PDF جاهز',
   uploadPdfSizeError: 'حجم ملف PDF يتجاوز الحد المسموح (15 ميغابايت).',
   uploadPdfTypeError: 'يرجى اختيار ملف بصيغة PDF صالحة.',
-  uploadPdfValidationError: 'يرجى إدخال العنوان وإرفاق ملف PDF أو كتابة المحتوى.',
+  uploadPdfValidationError: 'يرجى إدخال العنوان وإرفاق ملف PDF أو صورة أو كتابة المحتوى.',
+  uploadImageProcessing: 'جاري تجهيز الصورة وحفظها...',
+  uploadImageReady: 'الصورة جاهزة بدقتها الكاملة',
+  uploadImageSizeError: 'حجم الصورة يتجاوز الحد المسموح (15 ميغابايت).',
+  uploadImageTypeError: 'يرجى اختيار صورة صالحة بصيغة JPEG أو PNG أو WebP.',
   readerPdfUnavailable: 'تعذر عرض ملف PDF هنا، يمكنك تنزيله لقراءته.',
+  readerImageUnavailable: 'تعذر عرض الصورة هنا لأن بياناتها غير متوفرة في هذا المتصفح أو الخادم.',
+  readerCorruptedImageTitle: 'هذه الصورة محفوظة بصيغة نصية تالفة من رفع سابق',
+  readerCorruptedImageDesc: 'تم رفع هذا الملف قبل تفعيل دعم الصور في المنصة، مما أدى لحفظ بيانات الصورة كرموز نصية غير مقروءة. لعرض الصورة بوضوح وقراءتها بالذكاء الاصطناعي، يرجى تعديل الملف وإعادة رفع الصورة الأصلية.',
+  readerReuploadImageBtn: 'إعادة رفع الصورة الآن',
+  readerImageZoomIn: 'تكبير',
+  readerImageZoomOut: 'تصغير',
+  readerImageRotate: 'تدوير 90°',
+  readerImageReset: 'إعادة الضبط',
   archiveStatusLabel: 'أرشيف دفعة DA2I · وصول مباشر بدون تسجيل دخول',
   frenchCurriculumNotice: 'تخصص DA2I — واجهة الموقع بالعربية، بينما أسماء المواد والملفات بالفرنسية وفق نظام الجامعة.',
   aiErrorPrefix: 'تعذر الاتصال بخدمة الذكاء الاصطناعي:',
@@ -423,6 +450,9 @@ const AR_DICT: UiDictionary = {
   plannerFilterCompleted: 'المكتملة',
   plannerEmptyTitle: 'لا توجد مهام مراجعة في هذا القسم',
   plannerEmptyDesc: 'أضف مهمة مراجعة جديدة أعلاه لتنظيم وقتك بين المواد.',
+  plannerDurationLabel: 'المدة',
+  plannerTodayBadge: 'اليوم',
+  plannerFlexibleTime: 'وقت مرن',
   pomodoroLabel: 'مؤقت التركيز',
   pomodoroStart: 'ابدأ',
   pomodoroPause: 'إيقاف مؤقت',
@@ -560,7 +590,7 @@ const FR_DICT: UiDictionary = {
   editFile: 'Modifier',
   editModalTitle: 'Modifier le document',
   editSubmit: 'Enregistrer les modifications',
-  editFilePickerLabel: 'Remplacer le fichier (optionnel) — PDF, texte ou code',
+  editFilePickerLabel: 'Remplacer le fichier (optionnel) — PDF, image (JPEG/PNG), texte ou code',
   deleteFile: 'Supprimer',
   deleteFileAriaPrefix: 'Supprimer le fichier',
   deleteConfirmTitle: 'Confirmer la suppression',
@@ -609,7 +639,7 @@ const FR_DICT: UiDictionary = {
   uploadTitlePlaceholder: 'Ex : TD 04 : Piles et Files en Python',
   uploadCategoryLabel: 'Catégorie',
   uploadCohortLabel: 'Promotion',
-  uploadFilePickerLabel: 'Importer un ou plusieurs fichiers (.pdf, .md, .txt, .py, .java, .sql, .sh, .c)',
+  uploadFilePickerLabel: 'Importer un ou plusieurs fichiers (.pdf, .jpg, .jpeg, .png, .md, .txt, .py, .java, .sql)',
   uploadContentLabel: 'Contenu du cours ou TD',
   uploadContentPlaceholder: 'Collez le texte du cours, l’énoncé de TD ou le code ici...',
   uploadSummaryLabel: 'Résumé des notions clés',
@@ -626,8 +656,20 @@ const FR_DICT: UiDictionary = {
   uploadPdfReady: 'Fichier PDF prêt',
   uploadPdfSizeError: 'Le fichier PDF dépasse la limite autorisée (15 Mo).',
   uploadPdfTypeError: 'Veuillez sélectionner un fichier PDF valide.',
-  uploadPdfValidationError: 'Veuillez renseigner le titre et joindre un PDF ou saisir un contenu.',
+  uploadPdfValidationError: 'Veuillez renseigner le titre et joindre un PDF, une image ou saisir un contenu.',
+  uploadImageProcessing: 'Préparation de l’image...',
+  uploadImageReady: 'Image prête en haute qualité',
+  uploadImageSizeError: 'L’image dépasse la limite autorisée (15 Mo).',
+  uploadImageTypeError: 'Veuillez sélectionner une image valide (JPEG, PNG ou WebP).',
   readerPdfUnavailable: 'Impossible d’afficher ce PDF ici. Vous pouvez le télécharger.',
+  readerImageUnavailable: 'Impossible d’afficher cette image car son fichier binaire est introuvable.',
+  readerCorruptedImageTitle: 'Image enregistrée sous forme de texte corrompu lors d’un ancien envoi',
+  readerCorruptedImageDesc: 'Ce fichier a été importé avant la prise en charge des images, ce qui a converti ses données binaires en caractères illisibles. Modifiez ce document pour réimporter l’image d’origine en haute qualité.',
+  readerReuploadImageBtn: 'Réimporter l’image',
+  readerImageZoomIn: 'Zoom +',
+  readerImageZoomOut: 'Zoom -',
+  readerImageRotate: 'Rotation 90°',
+  readerImageReset: 'Réinitialiser',
   archiveStatusLabel: 'Archive promo DA2I · Accès direct sans connexion',
   frenchCurriculumNotice: 'Spécialité DA2I — Cours, TD, devoirs et examens classés par module et promotion.',
   aiErrorPrefix: 'Erreur du service IA :',
@@ -683,6 +725,9 @@ const FR_DICT: UiDictionary = {
   plannerFilterCompleted: 'Terminées',
   plannerEmptyTitle: 'Aucune tâche dans cette vue',
   plannerEmptyDesc: 'Ajoutez une tâche ci-dessus pour organiser vos révisions.',
+  plannerDurationLabel: 'Durée',
+  plannerTodayBadge: 'Aujourd’hui',
+  plannerFlexibleTime: 'Horaire libre',
   pomodoroLabel: 'Minuteur Focus',
   pomodoroStart: 'Démarrer',
   pomodoroPause: 'Pause',

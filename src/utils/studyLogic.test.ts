@@ -11,14 +11,21 @@ import {
   countMaterialsByCategory,
   countMindMapNodes,
   deriveTitleFromFileName,
+  detectImageMimeFromBytes,
+  detectImageMimeFromFileName,
   estimateBase64Length,
   evaluateCodeChallenge,
+  extractCleanAiErrorMessage,
   extractCohortYears,
   extractUploadedPdfFileName,
   filterMaterials,
   findActivePodcastTurnIndex,
   groupModulesByCode,
+  groupTasksByScheduleDay,
   isAdminEmail,
+  isCorruptedBinaryText,
+  isImageFileName,
+  isImageMaterialRecord,
   isMistralTierOrAccessError,
   joinBase64Chunks,
   mergePodcastAudioResult,
@@ -30,6 +37,7 @@ import {
   resolvePodcastAudioForLang,
   resolvePodcastAudioPayload,
   sanitizeFileName,
+  sanitizeScheduleTime,
   selectFlashcardSourceMaterials,
   selectMindMapSourceMaterials,
   selectPodcastSourceMaterials,
@@ -587,6 +595,87 @@ test('parseSafeJsonText handles valid JSON and Vercel 413 plain text gracefully'
   assert.equal(tooLarge.data, null);
   assert.ok(tooLarge.errorMessage?.includes('4.5 MB'));
 });
+
+test('sanitizeScheduleTime normalizes HH:MM times and groupTasksByScheduleDay orders daily slots chronologically', () => {
+  assert.equal(sanitizeScheduleTime('9:05'), '09:05');
+  assert.equal(sanitizeScheduleTime('18:30'), '18:30');
+  assert.equal(sanitizeScheduleTime('25:99'), undefined);
+
+  const grouped = groupTasksByScheduleDay([
+    {
+      id: 'a',
+      moduleId: 'python',
+      title: 'Evening review',
+      dueDate: '2026-12-15',
+      dueTime: '19:00',
+      priority: 'high',
+      kind: 'td',
+      completed: false,
+      createdAtMs: 1,
+    },
+    {
+      id: 'b',
+      moduleId: 'sql',
+      title: 'Morning review',
+      dueDate: '2026-12-15',
+      dueTime: '09:00',
+      priority: 'medium',
+      kind: 'cours',
+      completed: false,
+      createdAtMs: 2,
+    },
+    {
+      id: 'c',
+      moduleId: 'java',
+      title: 'Next day',
+      dueDate: '2026-12-16',
+      dueTime: '14:00',
+      priority: 'normal',
+      kind: 'revision',
+      completed: false,
+      createdAtMs: 3,
+    },
+  ]);
+
+  assert.equal(grouped.length, 2);
+  assert.equal(grouped[0].dateIso, '2026-12-15');
+  assert.deepEqual(
+    grouped[0].tasks.map((t) => t.id),
+    ['b', 'a']
+  );
+  assert.equal(grouped[1].dateIso, '2026-12-16');
+});
+
+test('extractCleanAiErrorMessage parses JSON API error payloads instead of hiding them', () => {
+  assert.equal(
+    extractCleanAiErrorMessage('{"error":{"code":400,"message":"API key not valid."}}'),
+    'API key not valid.'
+  );
+  assert.equal(extractCleanAiErrorMessage('Simple error'), 'Simple error');
+});
+
+test('image helpers detect JPEG/PNG/WebP filenames, magic bytes, and corrupted UTF-8 binary text', () => {
+  assert.equal(isImageFileName('Examen 2024.jpeg'), true);
+  assert.equal(isImageFileName('td1.JPG'), true);
+  assert.equal(isImageFileName('cours.pdf'), false);
+  assert.equal(detectImageMimeFromFileName('scan.webp'), 'image/webp');
+
+  assert.equal(detectImageMimeFromBytes(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
+  assert.equal(
+    detectImageMimeFromBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+    'image/png'
+  );
+  assert.equal(detectImageMimeFromBytes(new Uint8Array([0x25, 0x50, 0x44, 0x46])), null);
+
+  assert.equal(isCorruptedBinaryText('\uFFFD\uFFFD\uFFFD\uFFFD\x00\x10JFIF\x00\x01\x01'), true);
+  assert.equal(isCorruptedBinaryText('SELECT * FROM Etudiant WHERE id = 1;\n-- شرح عربي'), false);
+  assert.equal(
+    isImageMaterialRecord({ fileType: 'text', fileName: 'TD1.jpeg' }),
+    true
+  );
+});
+
+
 
 
 

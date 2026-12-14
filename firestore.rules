@@ -101,13 +101,13 @@ service cloud.firestore {
         && data.cohortYear is string
         && data.cohortYear.size() >= 4
         && data.cohortYear.size() <= 32
-        && data.fileType in ['markdown', 'code', 'text', 'pdf']
+        && data.fileType in ['markdown', 'code', 'text', 'pdf', 'image']
         && data.fileName is string
         && data.fileName.size() >= 3
         && data.fileName.size() <= 140
         && data.content is string
         && data.content.size() <= 80000
-        && (data.fileType == 'pdf' || data.content.size() >= 1)
+        && (data.fileType in ['pdf', 'image'] || data.content.size() >= 1)
         && data.summaryFr is string
         && data.summaryFr.size() >= 1
         && data.summaryFr.size() <= 600

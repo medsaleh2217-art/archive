@@ -4,9 +4,14 @@ const STORE_NAME = 'pdfs';
 export type RemotePdfLoader = (materialId: string) => Promise<Uint8Array | null>;
 
 let registeredRemotePdfLoader: RemotePdfLoader | null = null;
+let registeredRemoteBinaryLoader: RemotePdfLoader | null = null;
 
 export function registerRemotePdfLoader(loader: RemotePdfLoader | null): void {
   registeredRemotePdfLoader = loader;
+}
+
+export function registerRemoteBinaryLoader(loader: RemotePdfLoader | null): void {
+  registeredRemoteBinaryLoader = loader;
 }
 
 /**
@@ -256,4 +261,143 @@ export async function extractPdfTextClientSide(
     return '';
   }
 }
+
+export async function saveLocalBinaryBytes(keys: string[], bytes: Uint8Array): Promise<void> {
+  return saveLocalPdfBytes(keys, bytes);
+}
+
+export async function loadLocalBinaryBytes(keys: string[]): Promise<Uint8Array | null> {
+  const cleanKeys = keys.filter((k) => typeof k === 'string' && k.trim().length > 0);
+  if (cleanKeys.length === 0) return null;
+
+  const db = await openPdfDb();
+  if (!db) return null;
+
+  try {
+    for (const key of cleanKeys) {
+      const buffer = await new Promise<ArrayBuffer | null>((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readonly');
+          const store = tx.objectStore(STORE_NAME);
+          const req = store.get(key);
+          req.onsuccess = () => {
+            const val = req.result;
+            if (val instanceof ArrayBuffer) {
+              resolve(val);
+            } else if (val instanceof Uint8Array) {
+              resolve(new Uint8Array(val).buffer);
+            } else {
+              resolve(null);
+            }
+          };
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+
+      if (buffer && buffer.byteLength > 0) {
+        return new Uint8Array(buffer);
+      }
+    }
+    return null;
+  } finally {
+    db.close();
+  }
+}
+
+export async function resolveMaterialImageBytes(
+  fileUrl?: string,
+  materialId?: string
+): Promise<Uint8Array | null> {
+  const lookupKeys = [fileUrl ?? '', materialId ?? ''].filter(Boolean);
+
+  const localCached = await loadLocalBinaryBytes(lookupKeys);
+  if (localCached && localCached.length > 0) {
+    return localCached;
+  }
+
+  const remoteLoader = registeredRemoteBinaryLoader ?? registeredRemotePdfLoader;
+  if (materialId && remoteLoader) {
+    try {
+      const remoteBytes = await remoteLoader(materialId);
+      if (remoteBytes && remoteBytes.length > 0) {
+        void saveLocalBinaryBytes(lookupKeys, remoteBytes);
+        return remoteBytes;
+      }
+    } catch {
+      // Fallback to server file endpoint
+    }
+  }
+
+  if (fileUrl && fileUrl.startsWith('/api/files/')) {
+    try {
+      const res = await fetch(fileUrl, { cache: 'no-store' });
+      if (res.ok) {
+        const buf = await res.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        if (bytes.length > 0) {
+          void saveLocalBinaryBytes(lookupKeys, bytes);
+          return bytes;
+        }
+      }
+    } catch {
+      // Server unavailable
+    }
+  }
+
+  return null;
+}
+
+export async function compressImageBytesForAi(
+  bytes: Uint8Array,
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp',
+  maxDim = 1800,
+  maxBytes = 900_000
+): Promise<{ bytes: Uint8Array; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' }> {
+  if (bytes.length <= maxBytes) {
+    return { bytes, mimeType };
+  }
+  if (typeof document === 'undefined' || typeof Blob === 'undefined') {
+    return { bytes, mimeType };
+  }
+
+  const blob = new Blob([bytes.slice().buffer], { type: mimeType });
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image decode failed'));
+      el.src = objectUrl;
+    });
+
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round((img.width || maxDim) * scale));
+    const height = Math.max(1, Math.round((img.height || maxDim) * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return { bytes, mimeType };
+    }
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const outBlob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((result) => resolve(result), 'image/jpeg', 0.86)
+    );
+    if (!outBlob) {
+      return { bytes, mimeType };
+    }
+    const outBytes = new Uint8Array(await outBlob.arrayBuffer());
+    return { bytes: outBytes, mimeType: 'image/jpeg' };
+  } catch {
+    return { bytes, mimeType };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 

@@ -633,6 +633,150 @@ export function parseSafeJsonText(
   }
 }
 
+export function sanitizeScheduleTime(raw?: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const match = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(raw);
+  if (!match) return undefined;
+  const hour = Number.parseInt(match[1], 10);
+  const minute = Number.parseInt(match[2], 10);
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return undefined;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+export function groupTasksByScheduleDay(
+  tasks: StudyTaskItem[]
+): Array<{ dateIso: string; tasks: StudyTaskItem[] }> {
+  const sorted = sortStudyTasks(tasks);
+  const buckets = new Map<string, StudyTaskItem[]>();
+  for (const task of sorted) {
+    const key = task.dueDate || 'unscheduled';
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.push(task);
+    } else {
+      buckets.set(key, [task]);
+    }
+  }
+  return Array.from(buckets.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([dateIso, dayTasks]) => ({
+      dateIso,
+      tasks: [...dayTasks].sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        const timeA = sanitizeScheduleTime(a.dueTime) ?? '99:99';
+        const timeB = sanitizeScheduleTime(b.dueTime) ?? '99:99';
+        if (timeA !== timeB) return timeA.localeCompare(timeB);
+        return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+      }),
+    }));
+}
+
+export function extractCleanAiErrorMessage(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        error?: { message?: unknown } | unknown;
+        message?: unknown;
+      };
+      if (
+        parsed?.error &&
+        typeof parsed.error === 'object' &&
+        typeof (parsed.error as { message?: unknown }).message === 'string'
+      ) {
+        return String((parsed.error as { message: string }).message).trim().slice(0, 220);
+      }
+      if (typeof parsed?.message === 'string') {
+        return parsed.message.trim().slice(0, 220);
+      }
+    } catch {
+      // Fall through to raw slice
+    }
+  }
+  return trimmed.slice(0, 220);
+}
+
+export type SupportedImageMime = 'image/jpeg' | 'image/png' | 'image/webp';
+
+export function detectImageMimeFromFileName(fileName?: string): SupportedImageMime | null {
+  if (typeof fileName !== 'string') return null;
+  const lower = fileName.trim().toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return null;
+}
+
+export function isImageFileName(fileName?: string): boolean {
+  return detectImageMimeFromFileName(fileName) !== null;
+}
+
+export function detectImageMimeFromBytes(bytes: Uint8Array): SupportedImageMime | null {
+  if (!bytes || bytes.length < 4) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+export function isCorruptedBinaryText(text?: string): boolean {
+  if (typeof text !== 'string' || !text) return false;
+  const sample = text.slice(0, 2048);
+  let replacementCount = 0;
+  let controlCount = 0;
+  for (let i = 0; i < sample.length; i++) {
+    const code = sample.charCodeAt(i);
+    if (code === 0xfffd) {
+      replacementCount += 1;
+    } else if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) {
+      controlCount += 1;
+    }
+  }
+  if (replacementCount >= 2 || controlCount >= 3) {
+    return true;
+  }
+  const head = sample.slice(0, 64);
+  if (/^(?:\uFFFD{2,}.*(?:JFIF|Exif)|%PDF-|\x89PNG|RIFF.{4}WEBP)/i.test(head)) {
+    return true;
+  }
+  return false;
+}
+
+export function isImageMaterialRecord(
+  material: Pick<CohortMaterial, 'fileType' | 'fileName'>
+): boolean {
+  return material.fileType === 'image' || isImageFileName(material.fileName);
+}
+
+
+
 
 
 

@@ -371,7 +371,7 @@ async function deleteAllPdfChunks(safeMaterialId: string): Promise<void> {
   }
 }
 
-export async function loadPdfChunksFromFirestore(materialId: string): Promise<Uint8Array | null> {
+export async function loadBinaryChunksFromFirestore(materialId: string): Promise<Uint8Array | null> {
   const safeId = sanitizeSafeId(materialId);
   if (!safeId) return null;
   const path = `materials/${safeId}/chunks`;
@@ -391,11 +391,16 @@ export async function loadPdfChunksFromFirestore(materialId: string): Promise<Ui
 
     const joined = joinBase64Chunks(ordered);
     if (!joined) return null;
-    return normalizePdfBytes(base64ToUint8(joined));
+    return base64ToUint8(joined);
   } catch (error) {
-    console.warn('Firestore PDF chunk read skipped/failed:', path, error);
+    console.warn('Firestore binary chunk read skipped/failed:', path, error);
     return null;
   }
+}
+
+export async function loadPdfChunksFromFirestore(materialId: string): Promise<Uint8Array | null> {
+  const bytes = await loadBinaryChunksFromFirestore(materialId);
+  return bytes ? normalizePdfBytes(bytes) : null;
 }
 
 export async function saveMaterialToFirestore(
@@ -407,16 +412,16 @@ export async function saveMaterialToFirestore(
   const path = `materials/${safeId}`;
   const isAdmin = isAdminEmail(user.email, user.emailVerified);
   const targetStatus: MaterialStatus = isAdmin ? (material.status ?? 'approved') : 'pending';
-  const isPdf = material.fileType === 'pdf';
+  const isBinaryMaterial = material.fileType === 'pdf' || material.fileType === 'image';
   const base64ChunksCount =
-    isPdf && pdfBytes && pdfBytes.length > 0
+    isBinaryMaterial && pdfBytes && pdfBytes.length > 0
       ? splitBase64IntoChunks(uint8ToBase64(pdfBytes), 550_000).length
       : material.pdfChunkCount ?? 0;
 
   const hasFirestorePdf = Boolean(
-    isPdf && ((pdfBytes && pdfBytes.length > 0) || material.pdfStoredInFirestore)
+    isBinaryMaterial && ((pdfBytes && pdfBytes.length > 0) || material.pdfStoredInFirestore)
   );
-  const virtualPdfUrl = isPdf
+  const virtualPdfUrl = isBinaryMaterial
     ? material.pdfUrl || `firestore://materials/${safeId}`
     : undefined;
 
@@ -428,7 +433,7 @@ export async function saveMaterialToFirestore(
       cohortYear: material.cohortYear.slice(0, 32),
       fileType: material.fileType,
       fileName: material.fileName.slice(0, 140),
-      content: isPdf ? '' : material.content.slice(0, 80000),
+      content: isBinaryMaterial ? '' : material.content.slice(0, 80000),
       summaryFr: material.summaryFr.slice(0, 600),
       ownerId: user.uid,
       ownerName: (user.displayName || user.email?.split('@')[0] || material.ownerName || 'Étudiant').slice(0, 100),
@@ -450,7 +455,7 @@ export async function saveMaterialToFirestore(
     if (typeof material.pageCount === 'number' && material.pageCount > 0) {
       payload.pageCount = material.pageCount;
     }
-    if (isPdf) {
+    if (isBinaryMaterial) {
       payload.pdfStoredInFirestore = hasFirestorePdf;
       payload.pdfChunkCount = base64ChunksCount;
     }
@@ -479,7 +484,7 @@ export async function saveMaterialToFirestore(
       if (payload.pdfUrl) updatePatch.pdfUrl = payload.pdfUrl;
       if (typeof payload.fileSizeBytes === 'number') updatePatch.fileSizeBytes = payload.fileSizeBytes;
       if (typeof payload.pageCount === 'number') updatePatch.pageCount = payload.pageCount;
-      if (isPdf) {
+      if (isBinaryMaterial) {
         updatePatch.pdfStoredInFirestore = payload.pdfStoredInFirestore;
         updatePatch.pdfChunkCount = payload.pdfChunkCount;
       }
@@ -492,7 +497,7 @@ export async function saveMaterialToFirestore(
       await setDoc(docRef, payload);
     }
 
-    if (isPdf && pdfBytes && pdfBytes.length > 0) {
+    if (isBinaryMaterial && pdfBytes && pdfBytes.length > 0) {
       if (existingSnap.exists() && existingSnap.data()?.pdfStoredInFirestore === true) {
         await deleteAllPdfChunks(safeId);
       }
@@ -513,7 +518,9 @@ export async function saveMaterialToFirestore(
           : user.email ?? material.ownerEmail,
       status: targetStatus,
       ...(virtualPdfUrl ? { pdfUrl: virtualPdfUrl } : {}),
-      ...(isPdf ? { pdfStoredInFirestore: hasFirestorePdf, pdfChunkCount: base64ChunksCount } : {}),
+      ...(isBinaryMaterial
+        ? { pdfStoredInFirestore: hasFirestorePdf, pdfChunkCount: base64ChunksCount }
+        : {}),
       ...(isAdmin && targetStatus === 'approved' ? { reviewedBy: ADMIN_EMAIL } : {}),
     };
   } catch (error) {
@@ -531,8 +538,8 @@ export async function updateMaterialInFirestore(
   const path = `materials/${safeId}`;
   const isAdmin = isAdminEmail(user.email, user.emailVerified);
   const targetStatus: MaterialStatus = isAdmin ? (updated.status ?? 'approved') : 'pending';
-  const isPdf = updated.fileType === 'pdf';
-  const hasNewBytes = Boolean(isPdf && pdfBytes && pdfBytes.length > 0);
+  const isBinaryMaterial = updated.fileType === 'pdf' || updated.fileType === 'image';
+  const hasNewBytes = Boolean(isBinaryMaterial && pdfBytes && pdfBytes.length > 0);
   const chunksCount = hasNewBytes
     ? splitBase64IntoChunks(uint8ToBase64(pdfBytes!), 550_000).length
     : updated.pdfChunkCount ?? 0;
@@ -545,14 +552,14 @@ export async function updateMaterialInFirestore(
       cohortYear: updated.cohortYear.slice(0, 32),
       fileType: updated.fileType,
       fileName: updated.fileName.slice(0, 140),
-      content: isPdf ? '' : updated.content.slice(0, 80000),
+      content: isBinaryMaterial ? '' : updated.content.slice(0, 80000),
       summaryFr: updated.summaryFr.slice(0, 600),
       visibility: updated.visibility || 'cohort',
       status: targetStatus,
       updatedAt: serverTimestamp(),
     };
 
-    if (isPdf && updated.pdfUrl) {
+    if (isBinaryMaterial && updated.pdfUrl) {
       patch.pdfUrl = updated.pdfUrl.slice(0, 200);
     }
     if (typeof updated.fileSizeBytes === 'number' || hasNewBytes) {
@@ -561,7 +568,7 @@ export async function updateMaterialInFirestore(
     if (typeof updated.pageCount === 'number' && updated.pageCount > 0) {
       patch.pageCount = updated.pageCount;
     }
-    if (isPdf) {
+    if (isBinaryMaterial) {
       patch.pdfStoredInFirestore = hasNewBytes ? true : Boolean(updated.pdfStoredInFirestore);
       patch.pdfChunkCount = chunksCount;
     }
@@ -585,7 +592,7 @@ export async function updateMaterialInFirestore(
       ...updated,
       id: safeId,
       status: targetStatus,
-      ...(isPdf
+      ...(isBinaryMaterial
         ? {
             pdfStoredInFirestore: hasNewBytes ? true : updated.pdfStoredInFirestore,
             pdfChunkCount: chunksCount,
