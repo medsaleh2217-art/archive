@@ -1,6 +1,14 @@
 const DB_NAME = 'da2i_pdf_archive_v1';
 const STORE_NAME = 'pdfs';
 
+export type RemotePdfLoader = (materialId: string) => Promise<Uint8Array | null>;
+
+let registeredRemotePdfLoader: RemotePdfLoader | null = null;
+
+export function registerRemotePdfLoader(loader: RemotePdfLoader | null): void {
+  registeredRemotePdfLoader = loader;
+}
+
 /**
  * Checks whether raw bytes contain the PDF header (`%PDF-`) within the first 1024 bytes.
  * Returns the byte offset of `%PDF-`, or -1 if invalid.
@@ -120,7 +128,10 @@ export async function loadLocalPdfBytes(keys: string[]): Promise<Uint8Array | nu
     db.close();
   }
 }
-
+export async function hasLocalPdfBytes(keys: string[]): Promise<boolean> {
+  const bytes = await loadLocalPdfBytes(keys);
+  return Boolean(bytes && bytes.length > 0);
+}
 export async function resolvePdfBytes(
   pdfUrl?: string,
   materialId?: string
@@ -132,7 +143,22 @@ export async function resolvePdfBytes(
     return localCached;
   }
 
-  if (pdfUrl) {
+  if (materialId && registeredRemotePdfLoader) {
+    try {
+      const remoteBytes = await registeredRemotePdfLoader(materialId);
+      if (remoteBytes) {
+        const normalized = normalizePdfBytes(remoteBytes);
+        if (normalized) {
+          void saveLocalPdfBytes(lookupKeys, normalized);
+          return normalized;
+        }
+      }
+    } catch {
+      // Fallback to server file endpoint if Firestore chunk lookup fails
+    }
+  }
+
+  if (pdfUrl && pdfUrl.startsWith('/api/files/')) {
     try {
       const res = await fetch(pdfUrl, { cache: 'no-store' });
       if (res.ok) {
@@ -179,4 +205,3 @@ export async function deleteLocalPdfBytes(keys: string[]): Promise<void> {
     }
   });
 }
-

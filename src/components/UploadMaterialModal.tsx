@@ -36,6 +36,10 @@ interface UploadMaterialModalProps {
   defaultModuleId: string;
   defaultCategory?: MaterialCategory;
   editingMaterial?: CohortMaterial | null;
+  isAdmin: boolean;
+  ownerId: string;
+  ownerName: string;
+  ownerEmail?: string;
   dict: UiDictionary;
   onClose: () => void;
   onSubmitBatch: (materials: CohortMaterial[]) => Promise<void>;
@@ -58,6 +62,10 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
   defaultModuleId,
   defaultCategory = 'td',
   editingMaterial = null,
+  isAdmin,
+  ownerId,
+  ownerName,
+  ownerEmail,
   dict,
   onClose,
   onSubmitBatch,
@@ -150,21 +158,32 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
       throw new Error(dict.uploadPdfTypeError);
     }
 
-    const res = await fetch('/api/upload-pdf', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/pdf' },
-      body: normalizedBytes.slice().buffer,
-    });
-    const data = await res.json();
-    if (!res.ok || !data.pdfUrl) {
-      throw new Error(data.error || dict.uploadPdfTypeError);
+    let resolvedPdfUrl = `firestore://pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
+    let resolvedSize = normalizedBytes.byteLength;
+
+    try {
+      const res = await fetch('/api/upload-pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/pdf' },
+        body: normalizedBytes.slice().buffer,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.pdfUrl) {
+          resolvedPdfUrl = String(data.pdfUrl);
+        }
+        if (typeof data?.fileSizeBytes === 'number') {
+          resolvedSize = data.fileSizeBytes;
+        }
+      }
+    } catch {
+      // Static/serverless deploy fallback: PDF bytes persist via IndexedDB + Firestore chunks
     }
 
-    await saveLocalPdfBytes([data.pdfUrl], normalizedBytes);
+    await saveLocalPdfBytes([resolvedPdfUrl], normalizedBytes);
     return {
-      pdfUrl: data.pdfUrl,
-      fileSizeBytes:
-        typeof data.fileSizeBytes === 'number' ? data.fileSizeBytes : normalizedBytes.byteLength,
+      pdfUrl: resolvedPdfUrl,
+      fileSizeBytes: resolvedSize,
     };
   };
 
@@ -398,9 +417,11 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
               ? { fileSizeBytes: item.fileSizeBytes }
               : {}),
             summaryFr: resolvedSummary,
-            ownerId: 'da2i-cohort',
-            ownerName: 'Contribution Promo DA2I',
+            ownerId,
+            ownerName,
+            ...(ownerEmail ? { ownerEmail } : {}),
             visibility: 'cohort',
+            status: isAdmin ? 'approved' : 'pending',
             createdAtMs: baseNow + i,
           };
 
@@ -494,9 +515,11 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
         ...(typeof fileSizeBytes === 'number' ? { fileSizeBytes } : {}),
         ...(typeof pageCount === 'number' && pageCount > 0 ? { pageCount } : {}),
         summaryFr: resolvedSummary,
-        ownerId: 'da2i-cohort',
-        ownerName: 'Contribution Promo DA2I',
+        ownerId,
+        ownerName,
+        ...(ownerEmail ? { ownerEmail } : {}),
         visibility: 'cohort',
+        status: isAdmin ? 'approved' : 'pending',
         createdAtMs: Date.now(),
       };
 
@@ -549,6 +572,12 @@ export const UploadMaterialModal: React.FC<UploadMaterialModalProps> = ({
         </div>
 
         <form onSubmit={handleFormSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
+          {!isAdmin && !isEditMode && (
+            <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 leading-relaxed">
+              {dict.uploadPendingNotice}
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"

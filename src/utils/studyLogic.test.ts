@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ADMIN_EMAIL,
+  buildMistralCandidateModels,
+  canManageMaterial,
+  canViewMaterial,
   computePodcastTurnWindows,
   computeTaskCompletionStats,
   countMaterialsByCategory,
@@ -12,15 +16,23 @@ import {
   filterMaterials,
   findActivePodcastTurnIndex,
   groupModulesByCode,
+  isAdminEmail,
+  isMistralTierOrAccessError,
+  joinBase64Chunks,
+  mergePodcastAudioResult,
   parseCodeTemplateBlanks,
+  partitionMaterialsByStatus,
   removeMaterialById,
   resolveChallengeTexts,
+  resolvePodcastAudioForLang,
+  resolvePodcastAudioPayload,
   sanitizeFileName,
   selectFlashcardSourceMaterials,
   selectMindMapSourceMaterials,
   selectPodcastSourceMaterials,
   selectTestMeSourceMaterials,
   sortStudyTasks,
+  splitBase64IntoChunks,
   toggleIdInList,
   upsertMaterials,
 } from './studyLogic';
@@ -403,3 +415,157 @@ test('computePodcastTurnWindows and findActivePodcastTurnIndex map playback time
   assert.equal(findActivePodcastTurnIndex(windows, windows[0].endSec + 1), 1);
   assert.equal(findActivePodcastTurnIndex(windows, 200), 1);
 });
+
+test('isAdminEmail recognizes verified admin email case-insensitively and rejects unverified or other emails', () => {
+  assert.equal(isAdminEmail(ADMIN_EMAIL, true), true);
+  assert.equal(isAdminEmail('MedSaleh2217@gmail.com ', true), true);
+  assert.equal(isAdminEmail(ADMIN_EMAIL, false), false);
+  assert.equal(isAdminEmail('student@univ.mr', true), false);
+  assert.equal(isAdminEmail(null, true), false);
+});
+
+test('canViewMaterial and canManageMaterial enforce moderation visibility and permissions', () => {
+  const approvedCohort = { visibility: 'cohort' as const, status: 'approved' as const, ownerId: 'u1' };
+  const pendingStudent = { visibility: 'cohort' as const, status: 'pending' as const, ownerId: 'u1' };
+  const rejectedStudent = { visibility: 'cohort' as const, status: 'rejected' as const, ownerId: 'u1' };
+
+  assert.equal(canViewMaterial(approvedCohort, null, false), true);
+  assert.equal(canViewMaterial(pendingStudent, null, false), false);
+  assert.equal(canViewMaterial(pendingStudent, 'u2', false), false);
+  assert.equal(canViewMaterial(pendingStudent, 'u1', false), true);
+  assert.equal(canViewMaterial(pendingStudent, 'adminUid', true), true);
+  assert.equal(canViewMaterial(rejectedStudent, 'u2', false), false);
+
+  assert.equal(canManageMaterial(approvedCohort, 'u1', false), false);
+  assert.equal(canManageMaterial(pendingStudent, 'u1', false), true);
+  assert.equal(canManageMaterial(pendingStudent, 'u2', false), false);
+  assert.equal(canManageMaterial(approvedCohort, 'adminUid', true), true);
+});
+
+test('partitionMaterialsByStatus groups pending, approved, and rejected submissions cleanly', () => {
+  const partitioned = partitionMaterialsByStatus([
+    { ...sampleMaterials[0], status: 'pending' },
+    { ...sampleMaterials[1], status: 'approved' },
+    { ...sampleMaterials[2], status: 'rejected' },
+  ]);
+  assert.equal(partitioned.pending.length, 1);
+  assert.equal(partitioned.approved.length, 1);
+  assert.equal(partitioned.rejected.length, 1);
+});
+
+test('splitBase64IntoChunks and joinBase64Chunks roundtrip cleanly', () => {
+  const payload = 'A'.repeat(2500) + 'B'.repeat(1200);
+  const chunks = splitBase64IntoChunks(payload, 1024);
+  assert.equal(chunks.length, 4);
+  assert.equal(joinBase64Chunks(chunks), payload);
+});
+
+test('resolvePodcastAudioForLang and mergePodcastAudioResult isolate French and Arabic audio tracks properly', () => {
+  const legacyFrEpisode = {
+    id: 'pod_1',
+    moduleId: 'python',
+    engine: 'gemini' as const,
+    modelUsed: 'gemini-3.5-flash-lite',
+    titleFr: 'Python',
+    titleAr: 'بايثون',
+    overviewFr: 'Aperçu',
+    overviewAr: 'ملخص',
+    sourceTitles: ['Cours 1'],
+    turns: [],
+    keyTakeawaysFr: [],
+    keyTakeawaysAr: [],
+    audioUrl: '/api/files/audio/fr.wav',
+    audioModel: 'gemini-3.8-flash-tts',
+    createdAtMs: 1000,
+  };
+
+  assert.deepEqual(resolvePodcastAudioForLang(legacyFrEpisode, 'fr'), {
+    audioUrl: '/api/files/audio/fr.wav',
+    audioModel: 'gemini-3.8-flash-tts',
+  });
+  assert.deepEqual(resolvePodcastAudioForLang(legacyFrEpisode, 'ar'), {});
+
+  const withArabicAdded = mergePodcastAudioResult(
+    legacyFrEpisode,
+    'ar',
+    '/api/files/audio/ar.wav',
+    'gemini-3.8-flash-lite-tts'
+  );
+
+  assert.deepEqual(resolvePodcastAudioForLang(withArabicAdded, 'fr'), {
+    audioUrl: '/api/files/audio/fr.wav',
+    audioModel: 'gemini-3.8-flash-tts',
+  });
+  assert.deepEqual(resolvePodcastAudioForLang(withArabicAdded, 'ar'), {
+    audioUrl: '/api/files/audio/ar.wav',
+    audioModel: 'gemini-3.8-flash-lite-tts',
+  });
+});
+
+test('isMistralTierOrAccessError classifies subscription tier and HTTP access errors accurately', () => {
+  assert.equal(
+    isMistralTierOrAccessError(400, 'This model is not available in your subscription tier'),
+    true
+  );
+  assert.equal(isMistralTierOrAccessError(403, 'Forbidden'), true);
+  assert.equal(isMistralTierOrAccessError(500, 'This model is not available in your subscription tier'), true);
+  assert.equal(isMistralTierOrAccessError(500, 'Internal server error'), false);
+});
+
+test('buildMistralCandidateModels filters non-chat models and prioritizes tier-enabled chat models', () => {
+  assert.deepEqual(
+    buildMistralCandidateModels([
+      'mistral-embed',
+      'mistral-ocr-latest',
+      'ministral-8b-latest',
+      'mistral-small-2506',
+      'mistral-small-latest',
+      'voxtral-mini-latest',
+    ]),
+    ['mistral-small-latest', 'ministral-8b-latest', 'mistral-small-2506']
+  );
+
+  const fallbackList = buildMistralCandidateModels([]);
+  assert.ok(fallbackList.includes('mistral-small-latest'));
+  assert.ok(fallbackList.includes('open-mistral-nemo'));
+});
+
+test('resolvePodcastAudioPayload uses inline WAV data URL on serverless when within size limit', () => {
+  const smallAudio = 'AAAA'.repeat(100);
+  assert.deepEqual(
+    resolvePodcastAudioPayload(smallAudio, {
+      isServerless: true,
+      audioFileName: 'pod.wav',
+    }),
+    {
+      inlineDataUrl: `data:audio/wav;base64,${smallAudio}`,
+      writeFileName: null,
+    }
+  );
+
+  assert.deepEqual(
+    resolvePodcastAudioPayload(smallAudio, {
+      isServerless: false,
+      audioFileName: 'pod.wav',
+    }),
+    {
+      inlineDataUrl: null,
+      writeFileName: 'pod.wav',
+    }
+  );
+
+  assert.deepEqual(
+    resolvePodcastAudioPayload(smallAudio, {
+      isServerless: true,
+      audioFileName: 'pod.wav',
+      maxInlineBase64Chars: 50,
+    }),
+    {
+      inlineDataUrl: null,
+      writeFileName: 'pod.wav',
+    }
+  );
+});
+
+
+

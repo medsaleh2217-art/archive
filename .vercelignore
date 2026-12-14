@@ -1,0 +1,5 @@
+.playwright-cli/
+data/uploads/*.wav
+dist/
+*.log
+.vercel/

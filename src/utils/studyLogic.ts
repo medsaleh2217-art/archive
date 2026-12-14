@@ -5,6 +5,8 @@ import type {
   MaterialCategory,
   MindMapData,
   ModuleGroupCode,
+  PodcastEpisode,
+  PodcastLang,
   StudyTaskItem,
 } from '../types';
 
@@ -397,3 +399,186 @@ export function findActivePodcastTurnIndex(
   }
   return windows.length - 1;
 }
+
+export function resolvePodcastAudioForLang(
+  episode: Pick<PodcastEpisode, 'language' | 'audioUrl' | 'audioModel' | 'audioUrls' | 'audioModels'> | null | undefined,
+  lang: PodcastLang
+): { audioUrl?: string; audioModel?: string } {
+  if (!episode) return {};
+  const mappedUrl = episode.audioUrls?.[lang];
+  const mappedModel = episode.audioModels?.[lang];
+  if (mappedUrl) {
+    return { audioUrl: mappedUrl, audioModel: mappedModel };
+  }
+  const legacyLang: PodcastLang = episode.language ?? 'fr';
+  if (episode.audioUrl && legacyLang === lang) {
+    return { audioUrl: episode.audioUrl, audioModel: episode.audioModel };
+  }
+  return {};
+}
+
+export function mergePodcastAudioResult(
+  episode: PodcastEpisode,
+  lang: PodcastLang,
+  audioUrl: string,
+  audioModel?: string
+): PodcastEpisode {
+  const nextAudioUrls: Partial<Record<PodcastLang, string>> = {
+    ...(episode.audioUrls ?? {}),
+    ...(episode.audioUrl && !episode.audioUrls?.[episode.language ?? 'fr']
+      ? { [episode.language ?? 'fr']: episode.audioUrl }
+      : {}),
+    [lang]: audioUrl,
+  };
+  const nextAudioModels: Partial<Record<PodcastLang, string>> = {
+    ...(episode.audioModels ?? {}),
+    ...(episode.audioModel && !episode.audioModels?.[episode.language ?? 'fr']
+      ? { [episode.language ?? 'fr']: episode.audioModel }
+      : {}),
+    ...(audioModel ? { [lang]: audioModel } : {}),
+  };
+
+  return {
+    ...episode,
+    audioUrls: nextAudioUrls,
+    audioModels: nextAudioModels,
+    audioUrl,
+    ...(audioModel ? { audioModel } : {}),
+  };
+}
+
+export const ADMIN_EMAIL = 'medsaleh2217@gmail.com';
+
+export function isAdminEmail(email?: string | null, emailVerified = true): boolean {
+  if (!emailVerified || typeof email !== 'string') return false;
+  return email.trim().toLowerCase() === ADMIN_EMAIL;
+}
+
+export function getEffectiveMaterialStatus(
+  material: Pick<CohortMaterial, 'status'>
+): 'approved' | 'pending' | 'rejected' {
+  if (material.status === 'pending' || material.status === 'rejected') {
+    return material.status;
+  }
+  return 'approved';
+}
+
+export function canViewMaterial(
+  material: Pick<CohortMaterial, 'visibility' | 'status' | 'ownerId'>,
+  viewerUid: string | null,
+  viewerIsAdmin: boolean
+): boolean {
+  if (viewerIsAdmin) return true;
+  const effectiveStatus = getEffectiveMaterialStatus(material);
+  if (material.visibility === 'cohort' && effectiveStatus === 'approved') {
+    return true;
+  }
+  return Boolean(viewerUid && material.ownerId === viewerUid);
+}
+
+export function canManageMaterial(
+  material: Pick<CohortMaterial, 'ownerId' | 'status'>,
+  viewerUid: string | null,
+  viewerIsAdmin: boolean
+): boolean {
+  if (viewerIsAdmin) return true;
+  if (!viewerUid || material.ownerId !== viewerUid) return false;
+  return getEffectiveMaterialStatus(material) !== 'approved';
+}
+
+export function partitionMaterialsByStatus(materials: CohortMaterial[]): {
+  pending: CohortMaterial[];
+  approved: CohortMaterial[];
+  rejected: CohortMaterial[];
+} {
+  const pending: CohortMaterial[] = [];
+  const approved: CohortMaterial[] = [];
+  const rejected: CohortMaterial[] = [];
+  for (const item of materials) {
+    const status = getEffectiveMaterialStatus(item);
+    if (status === 'pending') pending.push(item);
+    else if (status === 'rejected') rejected.push(item);
+    else approved.push(item);
+  }
+  pending.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  approved.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  rejected.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  return { pending, approved, rejected };
+}
+
+export function splitBase64IntoChunks(base64: string, maxChunkChars = 600_000): string[] {
+  if (!base64) return [];
+  const step = Math.max(1024, maxChunkChars);
+  const chunks: string[] = [];
+  for (let i = 0; i < base64.length; i += step) {
+    chunks.push(base64.slice(i, i + step));
+  }
+  return chunks;
+}
+
+export function joinBase64Chunks(chunks: string[]): string {
+  return chunks.join('');
+}
+
+const MISTRAL_PREFERRED_CHAT_MODELS = [
+  'mistral-small-latest',
+  'open-mistral-nemo',
+  'ministral-8b-latest',
+  'ministral-3b-latest',
+  'mistral-medium-latest',
+  'mistral-large-latest',
+  'open-mistral-7b',
+];
+
+const MISTRAL_NON_CHAT_MODEL_PATTERN =
+  /embed|ocr|moderation|voxtral|transcribe|audio|tts|speech|whisper/i;
+
+export function isMistralTierOrAccessError(status: number, message: string): boolean {
+  if (status === 400 || status === 401 || status === 403 || status === 404 || status === 429) {
+    return true;
+  }
+  return /subscription|tier|plan|access|quota|credit|not available|not enabled|insufficient|rate limit/i.test(
+    message
+  );
+}
+
+export function buildMistralCandidateModels(discoveredModelIds: string[]): string[] {
+  const cleanDiscovered = Array.from(
+    new Set(
+      discoveredModelIds
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter((id) => id.length > 0 && !MISTRAL_NON_CHAT_MODEL_PATTERN.test(id))
+    )
+  );
+
+  if (cleanDiscovered.length === 0) {
+    return [...MISTRAL_PREFERRED_CHAT_MODELS];
+  }
+
+  const discoveredSet = new Set(cleanDiscovered);
+  const preferredAvailable = MISTRAL_PREFERRED_CHAT_MODELS.filter((m) => discoveredSet.has(m));
+  const preferredSet = new Set(preferredAvailable);
+  const remainingDiscovered = cleanDiscovered.filter((id) => !preferredSet.has(id));
+
+  return [...preferredAvailable, ...remainingDiscovered];
+}
+
+export function resolvePodcastAudioPayload(
+  base64Audio: string,
+  options: { isServerless: boolean; audioFileName: string; maxInlineBase64Chars?: number }
+): { inlineDataUrl: string | null; writeFileName: string | null } {
+  const maxChars = options.maxInlineBase64Chars ?? 3_900_000;
+  if (options.isServerless && base64Audio.length > 0 && base64Audio.length <= maxChars) {
+    return {
+      inlineDataUrl: `data:audio/wav;base64,${base64Audio}`,
+      writeFileName: null,
+    };
+  }
+  return {
+    inlineDataUrl: null,
+    writeFileName: options.audioFileName,
+  };
+}
+
+
+

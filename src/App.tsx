@@ -6,6 +6,7 @@ import {
   BookOpen,
   CalendarCheck,
   CheckCircle2,
+  Clock,
   Download,
   Eye,
   FileCode,
@@ -14,24 +15,31 @@ import {
   Globe,
   Headphones,
   Layers,
+  LogIn,
+  LogOut,
   MoreVertical,
   Pencil,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import { ACADEMIC_MODULES, SEED_MATERIALS } from './data/seedCatalog';
 import type {
+  AuthUserSummary,
   CodeChallenge,
   CohortMaterial,
   FlashcardItem,
   MaterialCategory,
   MindMapData,
+  ModuleLogoRecord,
   ModuleProgress,
   PodcastEngine,
   PodcastEpisode,
+  PodcastLang,
   StudyNoteItem,
   StudyTaskItem,
   StudyTaskKind,
@@ -40,19 +48,50 @@ import type {
 } from './types';
 import { getCategoryLabel, getUiDict } from './utils/i18n';
 import {
+  canManageMaterial,
+  canViewMaterial,
   countMaterialsByCategory,
   filterMaterials,
   formatBytesApprox,
+  getEffectiveMaterialStatus,
   groupModulesByCode,
+  partitionMaterialsByStatus,
   removeMaterialById,
   selectFlashcardSourceMaterials,
   selectMindMapSourceMaterials,
   selectPodcastSourceMaterials,
+  mergePodcastAudioResult,
   selectTestMeSourceMaterials,
   toggleIdInList,
   upsertMaterials,
 } from './utils/studyLogic';
-import { deleteLocalPdfBytes, resolvePdfBytes } from './utils/pdfStorage';
+import {
+  deleteLocalPdfBytes,
+  hasLocalPdfBytes,
+  loadLocalPdfBytes,
+  registerRemotePdfLoader,
+  resolvePdfBytes,
+  saveLocalPdfBytes,
+} from './utils/pdfStorage';
+import {
+  compressImageToFirestoreDataUrl,
+  deleteMaterialFromFirestore,
+  FIRESTORE_QUOTA_UPGRADE_URL,
+  isQuotaExceededError,
+  loadAccessibleMaterials,
+  loadModuleLogosFromFirestore,
+  loadPdfChunksFromFirestore,
+  loadProgressFromFirestore,
+  moderateMaterialInFirestore,
+  saveMaterialToFirestore,
+  saveModuleLogoToFirestore,
+  saveProgressToFirestore,
+  signOutUser,
+  subscribeAuthState,
+  syncUserProfile,
+  toAuthUserSummary,
+  updateMaterialInFirestore,
+} from './lib/firebase';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { DocumentReaderModal, triggerMaterialDownload } from './components/DocumentReaderModal';
 import { UploadMaterialModal } from './components/UploadMaterialModal';
@@ -63,6 +102,8 @@ import { PostReadingNotesModal } from './components/PostReadingNotesModal';
 import { StudyPlannerView } from './components/StudyPlannerView';
 import { PodcastView } from './components/PodcastView';
 import { HeroIsometricSvg } from './components/HeroIsometricSvg';
+import { AuthModal } from './components/AuthModal';
+import { AdminDashboardView } from './components/AdminDashboardView';
 
 type PageView =
   | 'home'
@@ -71,7 +112,8 @@ type PageView =
   | 'flashcards'
   | 'testme'
   | 'planner'
-  | 'podcast';
+  | 'podcast'
+  | 'admin';
 
 const LOCAL_MATERIALS_KEY = 'da2i_materials_v1';
 const LOCAL_PROGRESS_KEY = 'da2i_progress_v1';
@@ -100,52 +142,63 @@ interface CourseVisualBadge {
   shortName: string;
 }
 
+const DEFAULT_LOGO_PATHS: Record<string, string> = {
+  arch: '/assets/aistudio/image_9a01071e.png',
+  os: '/assets/aistudio/image_a8eb9a2f.png',
+  unix: '/assets/aistudio/image_9e5c70e6.png',
+  java: '/assets/aistudio/image_6b65dae4.png',
+  web: '/assets/aistudio/96295-html_cd96d72b.png',
+  python: '/assets/aistudio/629055-python_c705454d.png',
+  sql: '/assets/aistudio/image_4aa11ea8.png',
+  automates: '/assets/aistudio/image_c7b5125a.png',
+};
+
 const COURSE_BADGE_MAP: Record<string, CourseVisualBadge> = {
   arch: {
     iconType: 'image',
-    iconValue: '/public/assets/aistudio/image_9a01071e.png',
+    iconValue: DEFAULT_LOGO_PATHS.arch,
     gradient: 'from-indigo-600 to-blue-700',
     shortName: 'Architecture',
   },
   os: {
     iconType: 'image',
-    iconValue: '/public/assets/aistudio/image_a8eb9a2f.png',
+    iconValue: DEFAULT_LOGO_PATHS.os,
     gradient: 'from-blue-600 to-cyan-600',
     shortName: 'Systèmes',
   },
   unix: {
     iconType: 'image',
-    iconValue: '/public/assets/aistudio/image_9e5c70e6.png',
+    iconValue: DEFAULT_LOGO_PATHS.unix,
     gradient: 'from-slate-700 to-slate-900',
     shortName: 'Unix',
   },
   java: {
     iconType: 'image',
-    iconValue: '/public/assets/aistudio/image_6b65dae4.png',
+    iconValue: DEFAULT_LOGO_PATHS.java,
     gradient: 'from-orange-500 to-amber-600',
     shortName: 'JavaSE',
   },
   web: {
     iconType: 'image',
-    iconValue: '/public/assets/aistudio/96295-html_cd96d72b.png',
+    iconValue: DEFAULT_LOGO_PATHS.web,
     gradient: 'from-orange-500 to-blue-600',
     shortName: 'Web',
   },
   python: {
     iconType: 'image',
-    iconValue: '/public/assets/aistudio/629055-python_c705454d.png',
+    iconValue: DEFAULT_LOGO_PATHS.python,
     gradient: 'from-blue-600 to-indigo-600',
     shortName: 'Python',
   },
   sql: {
     iconType: 'image',
-    iconValue: '/public/assets/aistudio/image_4aa11ea8.png',
+    iconValue: DEFAULT_LOGO_PATHS.sql,
     gradient: 'from-emerald-600 to-teal-600',
     shortName: 'SQL / BDD',
   },
   automates: {
     iconType: 'image',
-    iconValue: '/public/assets/aistudio/image_c7b5125a.png',
+    iconValue: DEFAULT_LOGO_PATHS.automates,
     gradient: 'from-violet-600 to-purple-700',
     shortName: 'Automates',
   },
@@ -153,15 +206,25 @@ const COURSE_BADGE_MAP: Record<string, CourseVisualBadge> = {
   francais: { iconType: 'text', iconValue: 'FR', gradient: 'from-rose-500 to-pink-600', shortName: 'Français I' },
 };
 
-function getCourseVisualBadge(moduleId: string): CourseVisualBadge {
-  return (
-    COURSE_BADGE_MAP[moduleId] ?? {
-      iconType: 'text',
-      iconValue: 'DA2I',
-      gradient: 'from-blue-600 to-indigo-600',
-      shortName: moduleId,
-    }
-  );
+function getCourseVisualBadge(
+  moduleId: string,
+  firestoreLogos?: Record<string, ModuleLogoRecord>
+): CourseVisualBadge {
+  const base = COURSE_BADGE_MAP[moduleId] ?? {
+    iconType: 'text' as const,
+    iconValue: 'DA2I',
+    gradient: 'from-blue-600 to-indigo-600',
+    shortName: moduleId,
+  };
+  const remoteLogo = firestoreLogos?.[moduleId]?.dataUrl;
+  if (remoteLogo) {
+    return {
+      ...base,
+      iconType: 'image',
+      iconValue: remoteLogo,
+    };
+  }
+  return base;
 }
 
 function readLocalJson<T>(key: string, fallback: T): T {
@@ -218,6 +281,19 @@ export default function App() {
   const [progressByModule, setProgressByModule] = useState<Record<string, ModuleProgress>>(
     () => readLocalJson<Record<string, ModuleProgress>>(LOCAL_PROGRESS_KEY, {})
   );
+
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUserSummary | null>(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [pendingUploadAfterAuth, setPendingUploadAfterAuth] = useState<MaterialCategory | null>(null);
+  const [moduleLogos, setModuleLogos] = useState<Record<string, ModuleLogoRecord>>({});
+  const [missingPdfIds, setMissingPdfIds] = useState<Set<string>>(() => new Set());
+  const [recoverablePdfIds, setRecoverablePdfIds] = useState<Set<string>>(() => new Set());
+  const [firestoreMaterialIds, setFirestoreMaterialIds] = useState<Set<string>>(() => new Set());
+  const [isSyncingFirebase, setIsSyncingFirebase] = useState(false);
+  const [syncStatusMessage, setSyncStatusMessage] = useState<string | null>(null);
+  const [syncQuotaErrorUrl, setSyncQuotaErrorUrl] = useState<string | null>(null);
+  const [submissionToast, setSubmissionToast] = useState<string | null>(null);
 
   const [readerMaterial, setReaderMaterial] = useState<CohortMaterial | null>(null);
   const [postReadMaterial, setPostReadMaterial] = useState<CohortMaterial | null>(null);
@@ -315,26 +391,63 @@ export default function App() {
     };
   }, [openCardMenuId]);
 
-  // Load persisted cohort materials from Express server on boot
+  // Register Firestore chunked PDF loader globally for PdfCanvasViewer & downloaders
+  useEffect(() => {
+    registerRemotePdfLoader((materialId) => loadPdfChunksFromFirestore(materialId));
+    return () => registerRemotePdfLoader(null);
+  }, []);
+
+  // Load persisted cohort materials (Express + Firestore) & public module logos on boot
   useEffect(() => {
     let active = true;
     fetch('/api/cohort-materials')
       .then((res) => (res.ok ? res.json() : { items: [] }))
-      .then((data) => {
+      .then(async (data) => {
         if (!active || !Array.isArray(data.items)) return;
+        const missingSet = new Set<string>();
+        const recoverableSet = new Set<string>();
+        const cleanedItems: CohortMaterial[] = [];
+        for (const raw of data.items) {
+          if (raw && typeof raw.id === 'string') {
+            if (raw.serverFileMissing && !raw.pdfStoredInFirestore) {
+              const cachedInBrowser = await hasLocalPdfBytes([
+                typeof raw.pdfUrl === 'string' ? raw.pdfUrl : '',
+                raw.id,
+              ]);
+              if (cachedInBrowser) {
+                recoverableSet.add(raw.id);
+              } else {
+                missingSet.add(raw.id);
+              }
+            }
+            const { serverFileMissing: _ignored, ...rest } = raw;
+            cleanedItems.push(rest as CohortMaterial);
+          }
+        }
+        if (!active) return;
+        setRecoverablePdfIds(recoverableSet);
+        setMissingPdfIds(missingSet);
         setCustomMaterials((prev) => {
           const map = new Map<string, CohortMaterial>();
-          for (const item of [...data.items, ...prev]) {
-            if (item && typeof item.id === 'string') {
-              map.set(item.id, item);
-            }
+          for (const item of [...cleanedItems, ...prev]) {
+            map.set(item.id, item);
           }
           return Array.from(map.values());
         });
       })
       .catch(() => {
-        // Offline fallback already covered by localStorage
+        // Offline / static host fallback covered by Firestore + localStorage
       });
+
+    loadModuleLogosFromFirestore()
+      .then((logos) => {
+        if (!active || !logos) return;
+        setModuleLogos(logos);
+      })
+      .catch(() => {
+        // Fallback to local /assets/aistudio/... icons
+      });
+
     fetch('/api/ai/capabilities')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -349,12 +462,77 @@ export default function App() {
     };
   }, []);
 
+  // Subscribe to Firebase Auth and load accessible Firestore materials + progress
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribeAuthState((user) => {
+      if (!active) return;
+      setFirebaseUser(user);
+      const summary = toAuthUserSummary(user);
+      setAuthUser(summary);
+
+      if (user && user.emailVerified) {
+        void syncUserProfile(user, uiLang).catch(() => {});
+        loadProgressFromFirestore(user.uid)
+          .then((remoteProgress) => {
+            if (!active || !remoteProgress) return;
+            setProgressByModule((prev) => ({ ...prev, ...remoteProgress }));
+          })
+          .catch(() => {});
+      }
+
+      loadAccessibleMaterials(summary)
+        .then((firestoreMaterials) => {
+          if (!active || !firestoreMaterials) return;
+          setFirestoreMaterialIds(new Set(firestoreMaterials.map((m) => m.id)));
+          setCustomMaterials((prev) => upsertMaterials(prev, firestoreMaterials));
+          setMissingPdfIds((prev) => {
+            const next = new Set(prev);
+            for (const fm of firestoreMaterials) {
+              if (fm.pdfStoredInFirestore || fm.fileType !== 'pdf') {
+                next.delete(fm.id);
+              }
+            }
+            return next;
+          });
+          setRecoverablePdfIds((prev) => {
+            const next = new Set(prev);
+            for (const fm of firestoreMaterials) {
+              if (fm.pdfStoredInFirestore || fm.fileType !== 'pdf') {
+                next.delete(fm.id);
+              }
+            }
+            return next;
+          });
+        })
+        .catch(() => {});
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
   const allMaterials = useMemo(() => {
     const merged = new Map<string, CohortMaterial>();
     for (const item of SEED_MATERIALS) merged.set(item.id, item);
     for (const item of customMaterials) merged.set(item.id, item);
     return Array.from(merged.values());
   }, [customMaterials]);
+
+  const visibleCatalogMaterials = useMemo(
+    () =>
+      allMaterials.filter((m) =>
+        canViewMaterial(m, authUser?.uid ?? null, Boolean(authUser?.isAdmin))
+      ),
+    [allMaterials, authUser]
+  );
+
+  const adminModerationStats = useMemo(
+    () => partitionMaterialsByStatus(allMaterials),
+    [allMaterials]
+  );
 
   const moduleGroups = useMemo(() => {
     const q = subjectSearch.trim().toLowerCase();
@@ -367,11 +545,13 @@ export default function App() {
         m.topicsFr.some((t) => t.toLowerCase().includes(q));
       const matchPromo =
         cohortFilter === 'all' ||
-        allMaterials.some((mat) => mat.moduleId === m.id && mat.cohortYear === cohortFilter);
+        visibleCatalogMaterials.some(
+          (mat) => mat.moduleId === m.id && mat.cohortYear === cohortFilter
+        );
       return matchText && matchPromo;
     });
     return groupModulesByCode(filtered);
-  }, [subjectSearch, cohortFilter, allMaterials]);
+  }, [subjectSearch, cohortFilter, visibleCatalogMaterials]);
 
   const activeModule = useMemo(
     () => ACADEMIC_MODULES.find((m) => m.id === activeModuleId) ?? ACADEMIC_MODULES[0],
@@ -379,46 +559,46 @@ export default function App() {
   );
 
   const activeBadge = useMemo(
-    () => getCourseVisualBadge(activeModule.id),
-    [activeModule.id]
+    () => getCourseVisualBadge(activeModule.id, moduleLogos),
+    [activeModule.id, moduleLogos]
   );
 
   const categoryCounts = useMemo(
-    () => countMaterialsByCategory(allMaterials, activeModule.id),
-    [allMaterials, activeModule.id]
+    () => countMaterialsByCategory(visibleCatalogMaterials, activeModule.id),
+    [visibleCatalogMaterials, activeModule.id]
   );
 
   const visibleMaterials = useMemo(
     () =>
-      filterMaterials(allMaterials, {
+      filterMaterials(visibleCatalogMaterials, {
         moduleId: activeModule.id,
         category: categoryFilter,
         cohortYear: cohortFilter,
         searchQuery,
       }),
-    [allMaterials, activeModule.id, categoryFilter, cohortFilter, searchQuery]
+    [visibleCatalogMaterials, activeModule.id, categoryFilter, cohortFilter, searchQuery]
   );
 
   const moduleAllMaterials = useMemo(
-    () => allMaterials.filter((m) => m.moduleId === activeModule.id),
-    [allMaterials, activeModule.id]
+    () => visibleCatalogMaterials.filter((m) => m.moduleId === activeModule.id),
+    [visibleCatalogMaterials, activeModule.id]
   );
 
   const mindMapSourceSelection = useMemo(
-    () => selectMindMapSourceMaterials(allMaterials, activeModule.id),
-    [allMaterials, activeModule.id]
+    () => selectMindMapSourceMaterials(visibleCatalogMaterials, activeModule.id),
+    [visibleCatalogMaterials, activeModule.id]
   );
   const testMeSourceFiles = useMemo(
-    () => selectTestMeSourceMaterials(allMaterials, activeModule.id),
-    [allMaterials, activeModule.id]
+    () => selectTestMeSourceMaterials(visibleCatalogMaterials, activeModule.id),
+    [visibleCatalogMaterials, activeModule.id]
   );
   const flashcardSourceFiles = useMemo(
-    () => selectFlashcardSourceMaterials(allMaterials, activeModule.id),
-    [allMaterials, activeModule.id]
+    () => selectFlashcardSourceMaterials(visibleCatalogMaterials, activeModule.id),
+    [visibleCatalogMaterials, activeModule.id]
   );
   const podcastSourceFiles = useMemo(
-    () => selectPodcastSourceMaterials(allMaterials, activeModule.id),
-    [allMaterials, activeModule.id]
+    () => selectPodcastSourceMaterials(visibleCatalogMaterials, activeModule.id),
+    [visibleCatalogMaterials, activeModule.id]
   );
 
   const activeMindMap =
@@ -463,7 +643,7 @@ export default function App() {
   };
 
   const openStudyPage = (
-    target: 'mindmap' | 'flashcards' | 'testme' | 'planner' | 'podcast'
+    target: 'mindmap' | 'flashcards' | 'testme' | 'planner' | 'podcast' | 'admin'
   ) => {
     setFabMenuOpen(false);
     setPageView(target);
@@ -471,24 +651,96 @@ export default function App() {
   };
 
   const openUploadModalWithCategory = (defaultCat: MaterialCategory = 'td') => {
+    if (!firebaseUser || !firebaseUser.emailVerified) {
+      setPendingUploadAfterAuth(defaultCat);
+      setIsAuthModalOpen(true);
+      return;
+    }
     setEditingMaterial(null);
     setUploadDefaultCategory(defaultCat);
     setIsUploadOpen(true);
   };
 
+  const handleAuthenticatedFromModal = (user: User) => {
+    setFirebaseUser(user);
+    const summary = toAuthUserSummary(user);
+    setAuthUser(summary);
+
+    if (!user.emailVerified) {
+      return;
+    }
+
+    setIsAuthModalOpen(false);
+    if (summary?.isAdmin) {
+      setPendingUploadAfterAuth(null);
+      setPageView('admin');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (pendingUploadAfterAuth) {
+      const cat = pendingUploadAfterAuth;
+      setPendingUploadAfterAuth(null);
+      setEditingMaterial(null);
+      setUploadDefaultCategory(cat);
+      setIsUploadOpen(true);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOutUser();
+    setFirebaseUser(null);
+    setAuthUser(null);
+    if (pageView === 'admin') {
+      setPageView('home');
+    }
+  };
+
   const handleSaveMaterials = async (materials: CohortMaterial[]) => {
+    if (!firebaseUser || !firebaseUser.emailVerified) {
+      setIsAuthModalOpen(true);
+      throw new Error(dict.authVerifyTitle);
+    }
+
     const savedItems: CohortMaterial[] = [];
     for (const material of materials) {
-      const response = await fetch('/api/cohort-materials', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(material),
-      });
-      const saved = await response.json();
-      if (!response.ok || !saved.item) {
-        throw new Error(saved.error || 'Failed to save material');
+      let pdfBytes: Uint8Array | null = null;
+      if (material.fileType === 'pdf') {
+        pdfBytes = await loadLocalPdfBytes([material.pdfUrl ?? '', material.id]);
       }
-      savedItems.push(saved.item as CohortMaterial);
+
+      let firestoreSaved: CohortMaterial;
+      try {
+        firestoreSaved = await saveMaterialToFirestore(material, firebaseUser, pdfBytes);
+      } catch (err) {
+        if (isQuotaExceededError(err)) {
+          throw new Error(
+            uiLang === 'ar'
+              ? 'تم الوصول إلى الحد اليومي المجاني للكتابة في Firestore (يتجدد تلقائياً منتصف الليل بتوقيت المحيط الهادئ).'
+              : 'Quota quotidien d’écriture Firestore atteint (réinitialisation à minuit, heure du Pacifique).'
+          );
+        }
+        throw err;
+      }
+      savedItems.push(firestoreSaved);
+      setFirestoreMaterialIds((prev) => new Set(prev).add(firestoreSaved.id));
+
+      if (material.fileType === 'pdf' && pdfBytes) {
+        await saveLocalPdfBytes(
+          [firestoreSaved.id, firestoreSaved.pdfUrl ?? ''].filter(Boolean),
+          pdfBytes
+        );
+      }
+
+      try {
+        await fetch('/api/cohort-materials', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(firestoreSaved),
+        });
+      } catch {
+        // Static deploy fallback: Firestore already persisted the file
+      }
     }
 
     if (savedItems.length === 0) return;
@@ -503,6 +755,9 @@ export default function App() {
       return nextLocal;
     });
 
+    setSubmissionToast(
+      authUser?.isAdmin ? dict.uploadSubmittedApprovedToast : dict.uploadSubmittedPendingToast
+    );
     setActiveModuleId(savedItems[0].moduleId);
     setPageView('subject');
     setCategoryFilter('all');
@@ -513,17 +768,49 @@ export default function App() {
     updated: CohortMaterial,
     previousPdfUrl?: string
   ) => {
-    const response = await fetch(`/api/cohort-materials/${encodeURIComponent(materialId)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updated),
-    });
-    const saved = await response.json();
-    if (!response.ok || !saved.item) {
-      throw new Error(saved.error || 'Failed to update material');
+    if (!firebaseUser || !firebaseUser.emailVerified) {
+      setIsAuthModalOpen(true);
+      throw new Error(dict.authVerifyTitle);
     }
 
-    const storedItem: CohortMaterial = saved.item;
+    let pdfBytes: Uint8Array | null = null;
+    if (updated.fileType === 'pdf') {
+      pdfBytes = await loadLocalPdfBytes([updated.pdfUrl ?? '', materialId]);
+    }
+
+    let storedItem: CohortMaterial;
+    try {
+      storedItem = await updateMaterialInFirestore(materialId, updated, firebaseUser, pdfBytes);
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        throw new Error(
+          uiLang === 'ar'
+            ? 'تم الوصول إلى الحد اليومي المجاني للكتابة في Firestore (يتجدد تلقائياً منتصف الليل بتوقيت المحيط الهادئ).'
+            : 'Quota quotidien d’écriture Firestore atteint (réinitialisation à minuit, heure du Pacifique).'
+        );
+      }
+      throw err;
+    }
+    setFirestoreMaterialIds((prev) => new Set(prev).add(storedItem.id));
+
+    try {
+      await fetch(`/api/cohort-materials/${encodeURIComponent(materialId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(storedItem),
+      });
+    } catch {
+      // Static deploy fallback
+    }
+
+    setMissingPdfIds((prev) => {
+      const next = new Set(prev);
+      if (storedItem.pdfStoredInFirestore || storedItem.fileType !== 'pdf') {
+        next.delete(materialId);
+      }
+      return next;
+    });
+
     setCustomMaterials((prev) => {
       const nextLocal = upsertMaterials(prev, [storedItem]);
       try {
@@ -542,8 +829,10 @@ export default function App() {
       setReaderMaterial(storedItem);
     }
 
-    setActiveModuleId(storedItem.moduleId);
-    setPageView('subject');
+    if (pageView !== 'admin') {
+      setActiveModuleId(storedItem.moduleId);
+      setPageView('subject');
+    }
   };
 
   const handleConfirmDeleteMaterial = async () => {
@@ -553,12 +842,16 @@ export default function App() {
     setDeleteError(null);
 
     try {
-      const response = await fetch(`/api/cohort-materials/${encodeURIComponent(target.id)}`, {
-        method: 'DELETE',
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.ok) {
-        throw new Error(data.error || dict.deleteError);
+      if (firebaseUser && firebaseUser.emailVerified) {
+        await deleteMaterialFromFirestore(target.id);
+      }
+
+      try {
+        await fetch(`/api/cohort-materials/${encodeURIComponent(target.id)}`, {
+          method: 'DELETE',
+        });
+      } catch {
+        // Static deploy fallback
       }
 
       const nextLocal = removeMaterialById(customMaterials, target.id);
@@ -582,6 +875,262 @@ export default function App() {
     }
   };
 
+  const handleApproveMaterial = async (materialId: string) => {
+    if (!firebaseUser || !authUser?.isAdmin) return;
+    await moderateMaterialInFirestore(materialId, 'approved', firebaseUser);
+    setCustomMaterials((prev) => {
+      const next = prev.map((item) =>
+        item.id === materialId ? { ...item, status: 'approved' as const } : item
+      );
+      try {
+        localStorage.setItem(LOCAL_MATERIALS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota
+      }
+      return next;
+    });
+    const target = allMaterials.find((m) => m.id === materialId);
+    if (target) {
+      void fetch(`/api/cohort-materials/${encodeURIComponent(materialId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...target, status: 'approved' }),
+      }).catch(() => {});
+    }
+  };
+
+  const handleRejectMaterial = async (materialId: string) => {
+    if (!firebaseUser || !authUser?.isAdmin) return;
+    await deleteMaterialFromFirestore(materialId);
+    const nextLocal = removeMaterialById(customMaterials, materialId);
+    setCustomMaterials(nextLocal);
+    try {
+      localStorage.setItem(LOCAL_MATERIALS_KEY, JSON.stringify(nextLocal));
+    } catch {
+      // Ignore storage quota
+    }
+    void fetch(`/api/cohort-materials/${encodeURIComponent(materialId)}`, {
+      method: 'DELETE',
+    }).catch(() => {});
+  };
+
+  const handleSyncAllToFirebase = async () => {
+    if (!firebaseUser || !authUser?.isAdmin) return;
+    setIsSyncingFirebase(true);
+    setSyncStatusMessage(null);
+    setSyncQuotaErrorUrl(null);
+    let logosSynced = 0;
+    let pdfsSynced = 0;
+    let textSynced = 0;
+    let stillMissing = 0;
+    let failedCount = 0;
+    let quotaHit = false;
+
+    try {
+      const syncedLogos: Record<string, ModuleLogoRecord> = { ...moduleLogos };
+      for (const [modId, imgUrl] of Object.entries(DEFAULT_LOGO_PATHS)) {
+        if (syncedLogos[modId]?.dataUrl) continue;
+        try {
+          const compressed = await compressImageToFirestoreDataUrl(imgUrl, 192);
+          const saved = await saveModuleLogoToFirestore(
+            modId,
+            compressed.dataUrl,
+            compressed.mimeType,
+            firebaseUser
+          );
+          syncedLogos[modId] = saved;
+          logosSynced += 1;
+        } catch (err) {
+          if (isQuotaExceededError(err)) {
+            quotaHit = true;
+            break;
+          }
+          console.warn('Logo sync skipped for', modId, err);
+          failedCount += 1;
+        }
+      }
+      setModuleLogos(syncedLogos);
+
+      const migratedItems: CohortMaterial[] = [];
+      const nextRecoverable = new Set(recoverablePdfIds);
+      const nextMissing = new Set(missingPdfIds);
+      const nextFirestoreIds = new Set(firestoreMaterialIds);
+
+      if (!quotaHit) {
+        const orderedMaterials = [...allMaterials].sort((a, b) => {
+          const aPdf = a.fileType === 'pdf' ? 1 : 0;
+          const bPdf = b.fileType === 'pdf' ? 1 : 0;
+          if (aPdf !== bPdf) return aPdf - bPdf;
+          return (a.fileSizeBytes ?? 0) - (b.fileSizeBytes ?? 0);
+        });
+
+        for (const mat of orderedMaterials) {
+          try {
+            if (mat.fileType !== 'pdf') {
+              if (nextFirestoreIds.has(mat.id)) continue;
+              const saved = await saveMaterialToFirestore(
+                { ...mat, status: mat.status ?? 'approved' },
+                firebaseUser
+              );
+              migratedItems.push(saved);
+              nextFirestoreIds.add(saved.id);
+              textSynced += 1;
+            } else if (!mat.pdfStoredInFirestore) {
+              const bytes = await resolvePdfBytes(mat.pdfUrl, mat.id);
+              if (bytes) {
+                const saved = await saveMaterialToFirestore(
+                  { ...mat, status: mat.status ?? 'approved' },
+                  firebaseUser,
+                  bytes
+                );
+                await saveLocalPdfBytes([saved.id, saved.pdfUrl ?? ''].filter(Boolean), bytes);
+                migratedItems.push(saved);
+                nextFirestoreIds.add(saved.id);
+                nextRecoverable.delete(mat.id);
+                nextMissing.delete(mat.id);
+                pdfsSynced += 1;
+                void fetch('/api/cohort-materials', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(saved),
+                }).catch(() => {});
+              } else {
+                stillMissing += 1;
+              }
+            }
+          } catch (err) {
+            if (isQuotaExceededError(err)) {
+              quotaHit = true;
+              break;
+            }
+            console.warn('Material sync failed for', mat.id, err);
+            failedCount += 1;
+          }
+        }
+      }
+
+      setFirestoreMaterialIds(nextFirestoreIds);
+      setRecoverablePdfIds(nextRecoverable);
+      setMissingPdfIds(nextMissing);
+
+      if (migratedItems.length > 0) {
+        setCustomMaterials((prev) => {
+          const nextLocal = upsertMaterials(prev, migratedItems);
+          try {
+            localStorage.setItem(LOCAL_MATERIALS_KEY, JSON.stringify(nextLocal));
+          } catch {
+            // Ignore quota
+          }
+          return nextLocal;
+        });
+      }
+
+      if (quotaHit) {
+        setSyncQuotaErrorUrl(FIRESTORE_QUOTA_UPGRADE_URL);
+        if (uiLang === 'ar') {
+          setSyncStatusMessage(
+            `توقفت المزامنة مؤقتاً بسبب بلوغ الحد اليومي المجاني للكتابة في Firestore (تم حفظ ${logosSynced} شعارات و${pdfsSynced} ملف PDF و${textSynced} ملفات نصية قبل التوقف). يتجدد الحد يومياً عند منتصف الليل بتوقيت المحيط الهادئ، أو يمكنك الترقية من وحدة تحكم Firebase.`
+          );
+        } else {
+          setSyncStatusMessage(
+            `Synchronisation interrompue : quota quotidien d’écriture Firestore atteint (${logosSynced} logos, ${pdfsSynced} PDF, ${textSynced} documents texte sauvegardés avant l’arrêt). Réinitialisation à minuit (PT) ou mise à niveau via Firebase.`
+          );
+        }
+      } else if (uiLang === 'ar') {
+        setSyncStatusMessage(
+          `تمت مزامنة ${logosSynced} شعارات، ${pdfsSynced} ملف PDF، و${textSynced} ملفات نصية في Firebase.` +
+            (stillMissing > 0 ? ` (${stillMissing} ملف PDF مفقود من الخادم وهذا المتصفح)` : '') +
+            (failedCount > 0 ? ` — تعذر رفع ${failedCount} عنصر.` : '')
+        );
+      } else {
+        setSyncStatusMessage(
+          `Synchronisé dans Firebase : ${logosSynced} logos, ${pdfsSynced} PDF, ${textSynced} documents texte.` +
+            (stillMissing > 0 ? ` (${stillMissing} PDF absents du serveur et de ce navigateur)` : '') +
+            (failedCount > 0 ? ` — ${failedCount} erreur(s).` : '')
+        );
+      }
+    } finally {
+      setIsSyncingFirebase(false);
+    }
+  };
+
+  const handleSyncSingleToFirebase = async (mat: CohortMaterial) => {
+    if (!firebaseUser || !authUser?.isAdmin) return;
+    setSyncStatusMessage(null);
+    setSyncQuotaErrorUrl(null);
+    try {
+      const bytes =
+        mat.fileType === 'pdf' ? await resolvePdfBytes(mat.pdfUrl, mat.id) : null;
+      if (mat.fileType === 'pdf' && !bytes) {
+        setSyncStatusMessage(dict.adminMissingBinaryBadge);
+        return;
+      }
+      const saved = await saveMaterialToFirestore(
+        { ...mat, status: mat.status ?? 'approved' },
+        firebaseUser,
+        bytes
+      );
+      if (mat.fileType === 'pdf' && bytes) {
+        await saveLocalPdfBytes([saved.id, saved.pdfUrl ?? ''].filter(Boolean), bytes);
+      }
+      setFirestoreMaterialIds((prev) => new Set(prev).add(saved.id));
+      setRecoverablePdfIds((prev) => {
+        const next = new Set(prev);
+        next.delete(mat.id);
+        return next;
+      });
+      setMissingPdfIds((prev) => {
+        const next = new Set(prev);
+        next.delete(mat.id);
+        return next;
+      });
+      setCustomMaterials((prev) => {
+        const nextLocal = upsertMaterials(prev, [saved]);
+        try {
+          localStorage.setItem(LOCAL_MATERIALS_KEY, JSON.stringify(nextLocal));
+        } catch {
+          // Ignore quota
+        }
+        return nextLocal;
+      });
+      void fetch('/api/cohort-materials', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(saved),
+      }).catch(() => {});
+      setSyncStatusMessage(
+        uiLang === 'ar'
+          ? `تم حفظ «${saved.title}» في Firebase بنجاح.`
+          : `« ${saved.title} » enregistré dans Firebase avec succès.`
+      );
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        setSyncQuotaErrorUrl(FIRESTORE_QUOTA_UPGRADE_URL);
+        setSyncStatusMessage(
+          uiLang === 'ar'
+            ? 'تعذر الرفع الآن لأن الحصة اليومية المجانية للكتابة في Firestore قد امتلأت (تتجدد عند منتصف الليل بتوقيت المحيط الهادئ).'
+            : 'Envoi impossible pour le moment : quota quotidien d’écriture Firestore atteint (réinitialisation à minuit PT).'
+        );
+      } else {
+        setSyncStatusMessage(
+          err instanceof Error ? err.message : dict.adminMissingBinaryBadge
+        );
+      }
+    }
+  };
+
+  const handleUploadModuleLogo = async (moduleId: string, file: File) => {
+    if (!firebaseUser || !authUser?.isAdmin) return;
+    const compressed = await compressImageToFirestoreDataUrl(file, 192);
+    const saved = await saveModuleLogoToFirestore(
+      moduleId,
+      compressed.dataUrl,
+      compressed.mimeType,
+      firebaseUser
+    );
+    setModuleLogos((prev) => ({ ...prev, [moduleId]: saved }));
+  };
+
   const updateModuleProgress = (nextProgress: ModuleProgress) => {
     const updated = {
       ...progressByModule,
@@ -592,6 +1141,9 @@ export default function App() {
       localStorage.setItem(LOCAL_PROGRESS_KEY, JSON.stringify(updated));
     } catch {
       // Ignore storage error
+    }
+    if (firebaseUser && firebaseUser.emailVerified) {
+      void saveProgressToFirestore(firebaseUser.uid, activeModule.id, nextProgress).catch(() => {});
     }
   };
 
@@ -930,7 +1482,7 @@ export default function App() {
 
   const handleGeneratePodcastAudio = async (
     episode: PodcastEpisode,
-    spokenLang: 'fr' | 'ar'
+    spokenLang: PodcastLang
   ) => {
     setAiLoading((prev) => ({ ...prev, podcastAudio: true }));
     try {
@@ -949,11 +1501,12 @@ export default function App() {
       setPodcastsByModule((prev) => {
         const existing = prev[episode.moduleId];
         if (!existing || existing.id !== episode.id) return prev;
-        const updated: PodcastEpisode = {
-          ...existing,
-          audioUrl: data.audioUrl,
-          audioModel: data.audioModel,
-        };
+        const updated = mergePodcastAudioResult(
+          existing,
+          spokenLang,
+          data.audioUrl,
+          data.audioModel
+        );
         const next = { ...prev, [episode.moduleId]: updated };
         try {
           localStorage.setItem(LOCAL_PODCASTS_KEY, JSON.stringify(next));
@@ -973,7 +1526,11 @@ export default function App() {
     }
   };
 
-  const handleGeneratePodcast = async (engine: PodcastEngine, focusPrompt: string) => {
+  const handleGeneratePodcast = async (
+    engine: PodcastEngine,
+    focusPrompt: string,
+    language: PodcastLang
+  ) => {
     if (podcastSourceFiles.length === 0) {
       setAiErrors((prev) => ({
         ...prev,
@@ -996,6 +1553,7 @@ export default function App() {
           materials: payloads,
           engine,
           focusPrompt,
+          language,
         }),
       });
       const data = await response.json();
@@ -1008,7 +1566,10 @@ export default function App() {
         return;
       }
 
-      const savedEpisode = data.episode as PodcastEpisode;
+      const savedEpisode: PodcastEpisode = {
+        ...(data.episode as PodcastEpisode),
+        language: (data.episode as PodcastEpisode).language ?? language,
+      };
       setPodcastsByModule((prev) => {
         const next = { ...prev, [activeModule.id]: savedEpisode };
         try {
@@ -1019,7 +1580,7 @@ export default function App() {
         return next;
       });
 
-      void handleGeneratePodcastAudio(savedEpisode, 'fr');
+      void handleGeneratePodcastAudio(savedEpisode, language);
     } catch (err) {
       setAiErrors((prev) => ({
         ...prev,
@@ -1050,11 +1611,11 @@ export default function App() {
               }}
               className="flex items-center gap-1.5 sm:gap-3 group text-start shrink-0"
             >
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-sky-500 flex items-center justify-center text-white shadow-md shadow-blue-600/20 group-hover:scale-105 transition-transform">
-                <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
+              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-sky-500 flex items-center justify-center text-white shadow-md shadow-blue-600/20 group-hover:scale-105 transition-transform shrink-0">
+                <Layers className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
               </div>
               <div className="flex flex-col">
-                <span className="ltr-academic text-sm sm:text-xl font-extrabold tracking-tight text-slate-900 leading-none whitespace-nowrap">
+                <span className="ltr-academic text-[13px] sm:text-xl font-extrabold tracking-tight text-slate-900 leading-none whitespace-nowrap">
                   DA2I{' '}
                   <span className="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
                     Archive
@@ -1066,20 +1627,41 @@ export default function App() {
               </div>
             </a>
 
-            {/* Right / End Tools: Study Planner + Language Switcher + Add File */}
-            <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            {/* Right / End Tools: Admin + Planner + Auth + Language Switcher + Add File */}
+            <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+              {authUser?.isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => openStudyPage('admin')}
+                  data-testid="header-admin-btn"
+                  className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 h-8 sm:h-auto px-2 sm:px-3.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    pageView === 'admin'
+                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                      : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-700'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{dict.adminPanelBtn}</span>
+                  {adminModerationStats.pending.length > 0 && (
+                    <span className="font-mono text-[10px] font-bold bg-amber-500 text-white px-1.5 py-0.2 rounded-full tabular-nums">
+                      {adminModerationStats.pending.length}
+                    </span>
+                  )}
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => openStudyPage('planner')}
                 aria-label={dict.navPlanner}
-                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-full text-[11px] sm:text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`relative inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   pageView === 'planner'
                     ? 'bg-blue-50 border-blue-300 text-blue-700'
                     : 'bg-slate-100/90 hover:bg-slate-200/70 border-slate-200/80 text-slate-700'
                 }`}
               >
                 <CalendarCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span className="hidden sm:inline">{dict.navPlanner}</span>
+                <span className="hidden md:inline">{dict.navPlanner}</span>
                 {pendingTasksCount > 0 && (
                   <span className="font-mono text-[10px] font-bold bg-blue-600 text-white px-1.5 py-0.2 rounded-full tabular-nums">
                     {pendingTasksCount}
@@ -1088,18 +1670,18 @@ export default function App() {
               </button>
 
               <div
-                className="inline-flex items-center bg-slate-100/90 p-0.5 sm:p-1 rounded-full border border-slate-200/80 shadow-2xs"
+                className="inline-flex items-center bg-slate-100/90 p-0.5 sm:p-1 rounded-full border border-slate-200/80 shadow-2xs shrink-0"
                 role="group"
                 aria-label="Language"
               >
-                <span className="px-2 text-slate-400 hidden sm:flex items-center">
+                <span className="px-2 text-slate-400 hidden lg:flex items-center">
                   <Globe className="w-4 h-4" />
                 </span>
                 <button
                   type="button"
                   onClick={() => setUiLang('ar')}
                   aria-label="العربية"
-                  className={`px-2 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs transition-all cursor-pointer whitespace-nowrap ${
+                  className={`px-1.5 sm:px-3 py-1 rounded-full text-[10px] sm:text-xs transition-all cursor-pointer whitespace-nowrap ${
                     uiLang === 'ar'
                       ? 'bg-white text-slate-900 font-bold shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 font-semibold'
@@ -1112,7 +1694,7 @@ export default function App() {
                   type="button"
                   onClick={() => setUiLang('fr')}
                   aria-label="Français"
-                  className={`ltr-academic px-2 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs transition-all cursor-pointer whitespace-nowrap ${
+                  className={`ltr-academic px-1.5 sm:px-3 py-1 rounded-full text-[10px] sm:text-xs transition-all cursor-pointer whitespace-nowrap ${
                     uiLang === 'fr'
                       ? 'bg-white text-slate-900 font-bold shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 font-semibold'
@@ -1123,18 +1705,67 @@ export default function App() {
                 </button>
               </div>
 
+              {authUser ? (
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  aria-label={dict.authSignOutBtn}
+                  title={`${authUser.displayName} (${authUser.email})`}
+                  className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200/80 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <span className="hidden xl:inline max-w-[110px] truncate">{authUser.displayName}</span>
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingUploadAfterAuth(null);
+                    setIsAuthModalOpen(true);
+                  }}
+                  data-testid="header-signin-btn"
+                  aria-label={dict.authSignInBtn}
+                  className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <LogIn className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span className="hidden sm:inline">{dict.authSignInBtn}</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => openUploadModalWithCategory('td')}
-                className="inline-flex items-center gap-1 sm:gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white text-[11px] sm:text-sm font-semibold px-2.5 sm:px-5 py-2 sm:py-2.5 rounded-full shadow-sm shadow-blue-600/25 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                data-testid="header-add-file-btn"
+                aria-label={dict.addDocument}
+                className="inline-flex items-center gap-1 sm:gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white text-[11px] sm:text-sm font-semibold px-2.5 sm:px-5 py-1.5 sm:py-2.5 rounded-full shadow-sm shadow-blue-600/25 transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
-                <span>{dict.addDocument}</span>
+                <span className="sm:hidden">{uiLang === 'ar' ? 'إضافة' : 'Ajouter'}</span>
+                <span className="hidden sm:inline">{dict.addDocument}</span>
               </button>
             </div>
           </div>
         </div>
       </header>
+
+      {submissionToast && (
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-emerald-900">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{submissionToast}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSubmissionToast(null)}
+              aria-label={dict.uploadCancel}
+              className="w-7 h-7 rounded-full hover:bg-emerald-100 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
 
 
@@ -1258,8 +1889,8 @@ export default function App() {
 
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                         {group.subjects.map((subject) => {
-                          const badge = getCourseVisualBadge(subject.id);
-                          const docCount = allMaterials.filter(
+                          const badge = getCourseVisualBadge(subject.id, moduleLogos);
+                          const docCount = visibleCatalogMaterials.filter(
                             (m) =>
                               m.moduleId === subject.id &&
                               (cohortFilter === 'all' || m.cohortYear === cohortFilter)
@@ -1459,10 +2090,7 @@ export default function App() {
                   {moduleAllMaterials.length === 0 ? (
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingMaterial(null);
-                        setIsUploadOpen(true);
-                      }}
+                      onClick={() => openUploadModalWithCategory('cours')}
                       className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-700 transition-colors cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -1504,6 +2132,17 @@ export default function App() {
                             <span className="font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">
                               {getCategoryLabel(item.category, dict)}
                             </span>
+                            {getEffectiveMaterialStatus(item) === 'pending' && (
+                              <span className="inline-flex items-center gap-1 font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md">
+                                <Clock className="w-3 h-3" />
+                                <span>{dict.statusPending}</span>
+                              </span>
+                            )}
+                            {getEffectiveMaterialStatus(item) === 'rejected' && (
+                              <span className="font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-md">
+                                {dict.statusRejected}
+                              </span>
+                            )}
                             {item.fileType === 'pdf' && (
                               <span className="font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md">
                                 PDF{item.pageCount && item.pageCount > 0 ? ` · ${item.pageCount}p` : ''}
@@ -1552,56 +2191,62 @@ export default function App() {
                             <span>{dict.downloadFile}</span>
                           </button>
 
-                          <div className="relative" data-card-menu-root>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setOpenCardMenuId((prev) => (prev === item.id ? null : item.id));
-                              }}
-                              aria-label={`${dict.moreActionsAria}: ${item.title}`}
-                              aria-haspopup="menu"
-                              aria-expanded={openCardMenuId === item.id}
-                              className="w-10 h-10 inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
-                            >
-                              <MoreVertical className="w-4 h-4" />
-                            </button>
-
-                            {openCardMenuId === item.id && (
-                              <div
-                                role="menu"
-                                className="absolute end-0 top-full mt-1.5 w-40 bg-white rounded-2xl border border-slate-200/90 shadow-xl py-1.5 z-30"
+                          {canManageMaterial(
+                            item,
+                            authUser?.uid ?? null,
+                            Boolean(authUser?.isAdmin)
+                          ) && (
+                            <div className="relative" data-card-menu-root>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenCardMenuId((prev) => (prev === item.id ? null : item.id));
+                                }}
+                                aria-label={`${dict.moreActionsAria}: ${item.title}`}
+                                aria-haspopup="menu"
+                                aria-expanded={openCardMenuId === item.id}
+                                className="w-10 h-10 inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
                               >
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenCardMenuId(null);
-                                    setEditingMaterial(item);
-                                    setIsUploadOpen(true);
-                                  }}
-                                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer text-start"
-                                >
-                                  <Pencil className="w-4 h-4 text-blue-600 shrink-0" />
-                                  <span>{dict.editFile}</span>
-                                </button>
+                                <MoreVertical className="w-4 h-4" />
+                              </button>
 
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setOpenCardMenuId(null);
-                                    setDeleteError(null);
-                                    setPendingDeleteMaterial(item);
-                                  }}
-                                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer text-start"
+                              {openCardMenuId === item.id && (
+                                <div
+                                  role="menu"
+                                  className="absolute end-0 top-full mt-1.5 w-40 bg-white rounded-2xl border border-slate-200/90 shadow-xl py-1.5 z-30"
                                 >
-                                  <Trash2 className="w-4 h-4 shrink-0" />
-                                  <span>{dict.deleteFile}</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenCardMenuId(null);
+                                      setEditingMaterial(item);
+                                      setIsUploadOpen(true);
+                                    }}
+                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer text-start"
+                                  >
+                                    <Pencil className="w-4 h-4 text-blue-600 shrink-0" />
+                                    <span>{dict.editFile}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenCardMenuId(null);
+                                      setDeleteError(null);
+                                      setPendingDeleteMaterial(item);
+                                    }}
+                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer text-start"
+                                  >
+                                    <Trash2 className="w-4 h-4 shrink-0" />
+                                    <span>{dict.deleteFile}</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </motion.article>
                     );
@@ -1773,10 +2418,46 @@ export default function App() {
               isGeneratingAudio={aiLoading.podcastAudio}
               error={aiErrors.podcast}
               errorCode={aiErrors.podcastCode}
-              onGeneratePodcast={(engine, focus) => void handleGeneratePodcast(engine, focus)}
+              onGeneratePodcast={(engine, focus, language) =>
+                void handleGeneratePodcast(engine, focus, language)
+              }
               onGenerateAudio={(ep, spokenLang) => void handleGeneratePodcastAudio(ep, spokenLang)}
               onOpenUpload={() => openUploadModalWithCategory('cours')}
               onBackToSubject={() => setPageView('subject')}
+            />
+          )}
+
+          {/* PAGE 8: ADMIN MANAGEMENT & MODERATION PANEL */}
+          {pageView === 'admin' && authUser?.isAdmin && (
+            <AdminDashboardView
+              key="admin"
+              materials={allMaterials}
+              modules={ACADEMIC_MODULES}
+              moduleLogos={moduleLogos}
+              defaultLogoPaths={DEFAULT_LOGO_PATHS}
+              missingPdfIds={missingPdfIds}
+              recoverablePdfIds={recoverablePdfIds}
+              dict={dict}
+              isSyncingFirebase={isSyncingFirebase}
+              syncStatusMessage={syncStatusMessage}
+              syncQuotaErrorUrl={syncQuotaErrorUrl}
+              onApprove={handleApproveMaterial}
+              onReject={handleRejectMaterial}
+              onEdit={(mat) => {
+                setEditingMaterial(mat);
+                setIsUploadOpen(true);
+              }}
+              onDelete={(mat) => {
+                setDeleteError(null);
+                setPendingDeleteMaterial(mat);
+              }}
+              onPreview={(mat) => setReaderMaterial(mat)}
+              onDownload={(mat) => void triggerMaterialDownload(mat)}
+              onSyncSingle={handleSyncSingleToFirebase}
+              onOpenUpload={() => openUploadModalWithCategory('cours')}
+              onSyncAllToFirebase={handleSyncAllToFirebase}
+              onUploadModuleLogo={handleUploadModuleLogo}
+              onBackHome={navigateHome}
             />
           )}
         </AnimatePresence>
@@ -1955,6 +2636,10 @@ export default function App() {
         defaultModuleId={activeModule.id}
         defaultCategory={uploadDefaultCategory}
         editingMaterial={editingMaterial}
+        isAdmin={Boolean(authUser?.isAdmin)}
+        ownerId={authUser?.uid ?? 'da2i-cohort'}
+        ownerName={authUser?.displayName ?? 'Contribution Promo DA2I'}
+        ownerEmail={authUser?.email}
         dict={dict}
         onClose={() => {
           setIsUploadOpen(false);
@@ -1962,6 +2647,17 @@ export default function App() {
         }}
         onSubmitBatch={handleSaveMaterials}
         onUpdateMaterial={handleUpdateMaterial}
+      />
+
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        dict={dict}
+        unverifiedUser={firebaseUser && !firebaseUser.emailVerified ? firebaseUser : null}
+        onClose={() => {
+          setIsAuthModalOpen(false);
+          setPendingUploadAfterAuth(null);
+        }}
+        onAuthenticated={handleAuthenticatedFromModal}
       />
 
       <ConfirmDeleteModal

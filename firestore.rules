@@ -30,6 +30,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'medsaleh2217@gmail.com';
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'cohort', 'preferredLang', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'cohort', 'preferredLang', 'createdAt', 'updatedAt'])
@@ -75,12 +81,14 @@ service cloud.firestore {
       return data.keys().hasAll([
           'moduleId', 'title', 'category', 'cohortYear', 'fileType',
           'fileName', 'content', 'summaryFr', 'ownerId', 'ownerName',
-          'visibility', 'createdAt', 'updatedAt'
+          'visibility', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'moduleId', 'title', 'category', 'cohortYear', 'fileType',
           'fileName', 'content', 'summaryFr', 'ownerId', 'ownerName',
-          'visibility', 'createdAt', 'updatedAt'
+          'ownerEmail', 'visibility', 'status', 'pdfUrl', 'fileSizeBytes',
+          'pageCount', 'pdfStoredInFirestore', 'pdfChunkCount',
+          'reviewedBy', 'reviewedAt', 'createdAt', 'updatedAt'
         ])
         && data.moduleId is string
         && data.moduleId.size() >= 2
@@ -89,17 +97,17 @@ service cloud.firestore {
         && data.title is string
         && data.title.size() >= 2
         && data.title.size() <= 160
-        && data.category in ['cours', 'td', 'tp', 'examen']
+        && data.category in ['cours', 'td', 'devoir', 'examen']
         && data.cohortYear is string
         && data.cohortYear.size() >= 4
         && data.cohortYear.size() <= 32
-        && data.fileType in ['markdown', 'code', 'text']
+        && data.fileType in ['markdown', 'code', 'text', 'pdf']
         && data.fileName is string
         && data.fileName.size() >= 3
         && data.fileName.size() <= 140
         && data.content is string
-        && data.content.size() >= 1
         && data.content.size() <= 80000
+        && (data.fileType == 'pdf' || data.content.size() >= 1)
         && data.summaryFr is string
         && data.summaryFr.size() >= 1
         && data.summaryFr.size() <= 600
@@ -110,14 +118,57 @@ service cloud.firestore {
         && data.ownerName is string
         && data.ownerName.size() >= 1
         && data.ownerName.size() <= 100
+        && (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 160))
+        && (!('pdfUrl' in data) || (data.pdfUrl is string && data.pdfUrl.size() <= 200))
+        && (!('fileSizeBytes' in data) || (data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 20000000))
+        && (!('pageCount' in data) || (data.pageCount is number && data.pageCount >= 0 && data.pageCount <= 5000))
+        && (!('pdfStoredInFirestore' in data) || data.pdfStoredInFirestore is bool)
+        && (!('pdfChunkCount' in data) || (data.pdfChunkCount is number && data.pdfChunkCount >= 0 && data.pdfChunkCount <= 100))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 160))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
         && data.visibility in ['cohort', 'private']
+        && data.status in ['approved', 'pending', 'rejected']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
+    function isValidMaterialChunk(data, materialId) {
+      return data.keys().hasAll(['materialId', 'index', 'data', 'createdAt'])
+        && data.keys().hasOnly(['materialId', 'index', 'data', 'createdAt'])
+        && data.materialId is string
+        && data.materialId == materialId
+        && data.index is number
+        && data.index >= 0
+        && data.index < 100
+        && data.data is string
+        && data.data.size() >= 1
+        && data.data.size() <= 700000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidModuleLogo(data, moduleId) {
+      return data.keys().hasAll(['moduleId', 'dataUrl', 'mimeType', 'isPublic', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['moduleId', 'dataUrl', 'mimeType', 'isPublic', 'updatedBy', 'updatedAt'])
+        && data.moduleId is string
+        && data.moduleId == moduleId
+        && data.moduleId.size() >= 2
+        && data.moduleId.size() <= 64
+        && data.moduleId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 10
+        && data.dataUrl.size() <= 450000
+        && data.dataUrl.matches('^data:image\\/.+$')
+        && data.mimeType in ['image/png', 'image/webp', 'image/jpeg', 'image/svg+xml']
+        && data.isPublic is bool
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isValidId(userId)
         && isVerifiedUser()
         && isOwner(userId)
@@ -158,30 +209,123 @@ service cloud.firestore {
 
     match /materials/{materialId} {
       allow get: if isValidId(materialId)
-        && isSignedIn()
-        && (existing().ownerId == request.auth.uid || existing().visibility == 'cohort');
-      allow list: if isSignedIn()
-        && (resource.data.ownerId == request.auth.uid || resource.data.visibility == 'cohort');
+        && (
+          (existing().visibility == 'cohort' && existing().status == 'approved')
+          || isAdmin()
+          || (isSignedIn() && existing().ownerId == request.auth.uid)
+        );
+      allow list: if (
+          (resource.data.visibility == 'cohort' && resource.data.status == 'approved')
+          || isAdmin()
+          || (isSignedIn() && resource.data.ownerId == request.auth.uid)
+        );
       allow create: if isValidId(materialId)
         && isVerifiedUser()
         && isValidCohortMaterial(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().status in ['approved', 'pending'])
+          || (
+            incoming().status == 'pending'
+            && !('reviewedBy' in incoming())
+            && !('reviewedAt' in incoming())
+          )
+        );
       allow update: if isValidId(materialId)
         && isVerifiedUser()
-        && existing().ownerId == request.auth.uid
         && isValidCohortMaterial(incoming())
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'moduleId', 'title', 'category', 'cohortYear', 'fileType',
-          'fileName', 'content', 'summaryFr', 'visibility', 'updatedAt'
-        ]);
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'moduleId', 'title', 'category', 'cohortYear', 'fileType',
+              'fileName', 'content', 'summaryFr', 'visibility', 'status',
+              'pdfUrl', 'fileSizeBytes', 'pageCount', 'pdfStoredInFirestore',
+              'pdfChunkCount', 'reviewedBy', 'reviewedAt', 'updatedAt'
+            ])
+          )
+          || (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'approved'
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'moduleId', 'title', 'category', 'cohortYear', 'fileType',
+              'fileName', 'content', 'summaryFr', 'visibility', 'status',
+              'pdfUrl', 'fileSizeBytes', 'pageCount', 'pdfStoredInFirestore',
+              'pdfChunkCount', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if isValidId(materialId)
         && isVerifiedUser()
-        && existing().ownerId == request.auth.uid;
+        && (
+          isAdmin()
+          || (existing().ownerId == request.auth.uid && existing().status != 'approved')
+        );
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(materialId) && isValidId(chunkId)
+          && (
+            isAdmin()
+            || (
+              get(/databases/$(database)/documents/materials/$(materialId)).data.visibility == 'cohort'
+              && get(/databases/$(database)/documents/materials/$(materialId)).data.status == 'approved'
+            )
+            || (
+              isSignedIn()
+              && get(/databases/$(database)/documents/materials/$(materialId)).data.ownerId == request.auth.uid
+            )
+          );
+        allow list: if isValidId(materialId)
+          && (
+            isAdmin()
+            || (
+              get(/databases/$(database)/documents/materials/$(materialId)).data.visibility == 'cohort'
+              && get(/databases/$(database)/documents/materials/$(materialId)).data.status == 'approved'
+            )
+            || (
+              isSignedIn()
+              && get(/databases/$(database)/documents/materials/$(materialId)).data.ownerId == request.auth.uid
+            )
+          );
+        allow create: if isValidId(materialId)
+          && isValidId(chunkId)
+          && isVerifiedUser()
+          && isValidMaterialChunk(incoming(), materialId)
+          && incoming().createdAt == request.time
+          && (
+            isAdmin()
+            || get(/databases/$(database)/documents/materials/$(materialId)).data.ownerId == request.auth.uid
+          );
+        allow update: if false;
+        allow delete: if isValidId(materialId)
+          && isValidId(chunkId)
+          && isVerifiedUser()
+          && (
+            isAdmin()
+            || get(/databases/$(database)/documents/materials/$(materialId)).data.ownerId == request.auth.uid
+          );
+      }
+    }
+
+    match /moduleLogos/{moduleId} {
+      allow get: if isValidId(moduleId) && (existing().isPublic == true || isAdmin());
+      allow list: if resource.data.isPublic == true || isAdmin();
+      allow create: if isValidId(moduleId)
+        && isAdmin()
+        && isValidModuleLogo(incoming(), moduleId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(moduleId)
+        && isAdmin()
+        && isValidModuleLogo(incoming(), moduleId)
+        && incoming().moduleId == existing().moduleId
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(moduleId) && isAdmin();
     }
   }
 }

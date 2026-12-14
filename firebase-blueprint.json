@@ -43,7 +43,7 @@
     },
     "CohortMaterial": {
       "title": "CohortMaterial",
-      "description": "Academic document (Cours, TD, TP, Examen) organized under a CS module.",
+      "description": "Academic document (Cours, TD, Devoir, Examen) organized under a CS module with moderation status.",
       "type": "object",
       "properties": {
         "moduleId": {
@@ -61,7 +61,7 @@
         },
         "category": {
           "type": "string",
-          "enum": ["cours", "td", "tp", "examen"],
+          "enum": ["cours", "td", "devoir", "examen"],
           "description": "Academic document category."
         },
         "cohortYear": {
@@ -72,7 +72,7 @@
         },
         "fileType": {
           "type": "string",
-          "enum": ["markdown", "code", "text"],
+          "enum": ["markdown", "code", "text", "pdf"],
           "description": "Stored document format."
         },
         "fileName": {
@@ -83,9 +83,30 @@
         },
         "content": {
           "type": "string",
-          "description": "Document body for in-app reading and download.",
-          "minLength": 1,
+          "description": "Document text body (empty for PDF files stored in chunks).",
+          "minLength": 0,
           "maxLength": 80000
+        },
+        "pdfUrl": {
+          "type": "string",
+          "description": "Optional PDF asset route or virtual Firestore identifier.",
+          "maxLength": 200
+        },
+        "fileSizeBytes": {
+          "type": "number",
+          "description": "Original file size in bytes."
+        },
+        "pageCount": {
+          "type": "number",
+          "description": "Optional PDF page count."
+        },
+        "pdfStoredInFirestore": {
+          "type": "boolean",
+          "description": "Whether PDF binary chunks are persisted in Firestore subcollection."
+        },
+        "pdfChunkCount": {
+          "type": "number",
+          "description": "Number of binary chunks stored in subcollection."
         },
         "summaryFr": {
           "type": "string",
@@ -105,10 +126,30 @@
           "minLength": 1,
           "maxLength": 100
         },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Author email address.",
+          "maxLength": 160
+        },
         "visibility": {
           "type": "string",
           "enum": ["cohort", "private"],
           "description": "Sharing scope within cohort or personal."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["approved", "pending", "rejected"],
+          "description": "Admin moderation status."
+        },
+        "reviewedBy": {
+          "type": "string",
+          "description": "Admin email who reviewed this submission.",
+          "maxLength": 160
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Review server timestamp."
         },
         "createdAt": {
           "type": "string",
@@ -133,9 +174,73 @@
         "ownerId",
         "ownerName",
         "visibility",
+        "status",
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MaterialChunk": {
+      "title": "MaterialChunk",
+      "description": "Base64-encoded binary PDF slice stored under /materials/{materialId}/chunks/{chunkId}.",
+      "type": "object",
+      "properties": {
+        "materialId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "index": {
+          "type": "number",
+          "description": "Zero-based chunk order index."
+        },
+        "data": {
+          "type": "string",
+          "description": "Base64 slice (max 700,000 characters).",
+          "minLength": 1,
+          "maxLength": 700000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["materialId", "index", "data", "createdAt"]
+    },
+    "ModuleLogo": {
+      "title": "ModuleLogo",
+      "description": "Persisted subject emblem/logo data URI stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "moduleId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "description": "Compressed image Data URL (PNG/WebP/JPEG).",
+          "minLength": 10,
+          "maxLength": 450000
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/png", "image/webp", "image/jpeg", "image/svg+xml"]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["moduleId", "dataUrl", "mimeType", "isPublic", "updatedBy", "updatedAt"]
     },
     "StudyProgress": {
       "title": "StudyProgress",
@@ -180,7 +285,15 @@
     },
     "/materials/{materialId}": {
       "schema": { "$ref": "#/entities/CohortMaterial" },
-      "description": "Shared cohort and personal academic materials."
+      "description": "Shared cohort and personal academic materials with moderation status."
+    },
+    "/materials/{materialId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/MaterialChunk" },
+      "description": "Chunked PDF binary slices belonging to a material document."
+    },
+    "/moduleLogos/{moduleId}": {
+      "schema": { "$ref": "#/entities/ModuleLogo" },
+      "description": "Publicly readable subject emblem images managed by Admin."
     }
   }
 }

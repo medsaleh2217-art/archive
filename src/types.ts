@@ -16,7 +16,25 @@ export type ProgrammingLang =
 
 export type MaterialVisibility = 'cohort' | 'private';
 
+export type MaterialStatus = 'approved' | 'pending' | 'rejected';
+
 export type ModuleGroupCode = 'C14L231' | 'C14L232' | 'C14L233' | 'C14L234';
+
+export interface AuthUserSummary {
+  uid: string;
+  email: string;
+  displayName: string;
+  emailVerified: boolean;
+  isAdmin: boolean;
+  providerIds: string[];
+}
+
+export interface ModuleLogoRecord {
+  moduleId: string;
+  dataUrl: string;
+  mimeType: string;
+  updatedAtMs?: number;
+}
 
 export interface AcademicModule {
   id: string;
@@ -43,10 +61,16 @@ export interface CohortMaterial {
   pdfUrl?: string;
   fileSizeBytes?: number;
   pageCount?: number;
+  pdfStoredInFirestore?: boolean;
+  pdfChunkCount?: number;
   summaryFr: string;
   ownerId: string;
   ownerName: string;
+  ownerEmail?: string;
   visibility: MaterialVisibility;
+  status?: MaterialStatus;
+  reviewedBy?: string;
+  reviewedAtMs?: number;
   isSeed?: boolean;
   createdAtMs: number;
 }
@@ -143,6 +167,8 @@ export interface StudyTaskItem {
 
 export type PodcastEngine = 'mistral' | 'gemini';
 
+export type PodcastLang = 'ar' | 'fr';
+
 export interface PodcastTurn {
   id: string;
   speaker: 'Prof' | 'Etudiant';
@@ -160,6 +186,7 @@ export interface PodcastEpisode {
   moduleId: string;
   engine: PodcastEngine;
   modelUsed: string;
+  language?: PodcastLang;
   titleFr: string;
   titleAr: string;
   overviewFr: string;
@@ -170,5 +197,7 @@ export interface PodcastEpisode {
   keyTakeawaysAr: string[];
   audioUrl?: string;
   audioModel?: string;
+  audioUrls?: Partial<Record<PodcastLang, string>>;
+  audioModels?: Partial<Record<PodcastLang, string>>;
   createdAtMs: number;
 }

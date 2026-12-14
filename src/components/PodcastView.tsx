@@ -16,11 +16,18 @@ import {
   Sparkles,
   Volume2,
 } from 'lucide-react';
-import type { CohortMaterial, PodcastEngine, PodcastEpisode, UiLang } from '../types';
+import type {
+  CohortMaterial,
+  PodcastEngine,
+  PodcastEpisode,
+  PodcastLang,
+  UiLang,
+} from '../types';
 import type { UiDictionary } from '../utils/i18n';
 import {
   computePodcastTurnWindows,
   findActivePodcastTurnIndex,
+  resolvePodcastAudioForLang,
 } from '../utils/studyLogic';
 
 interface PodcastViewProps {
@@ -34,8 +41,8 @@ interface PodcastViewProps {
   isGeneratingAudio: boolean;
   error: string | null;
   errorCode: string | null;
-  onGeneratePodcast: (engine: PodcastEngine, focusPrompt: string) => void;
-  onGenerateAudio: (episode: PodcastEpisode, spokenLang: 'fr' | 'ar') => void;
+  onGeneratePodcast: (engine: PodcastEngine, focusPrompt: string, language: PodcastLang) => void;
+  onGenerateAudio: (episode: PodcastEpisode, spokenLang: PodcastLang) => void;
   onOpenUpload: () => void;
   onBackToSubject: () => void;
 }
@@ -63,9 +70,12 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
   onOpenUpload,
   onBackToSubject,
 }) => {
-  const [selectedEngine, setSelectedEngine] = useState<PodcastEngine>('mistral');
+  const [selectedEngine, setSelectedEngine] = useState<PodcastEngine>(() =>
+    mistralConfigured ? 'mistral' : 'gemini'
+  );
+  const [selectedLang, setSelectedLang] = useState<PodcastLang>(episode?.language ?? uiLang);
   const [focusPrompt, setFocusPrompt] = useState('');
-  const [showArabicText, setShowArabicText] = useState(false);
+  const [activeDisplayLang, setActiveDisplayLang] = useState<PodcastLang>(episode?.language ?? uiLang);
   const [activeTurnIdx, setActiveTurnIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isSpeechReading, setIsSpeechReading] = useState(false);
@@ -75,17 +85,29 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
+  const showArabicText = activeDisplayLang === 'ar';
   const turns = episode?.turns ?? [];
+  const activeAudio = useMemo(
+    () => resolvePodcastAudioForLang(episode, activeDisplayLang),
+    [episode, activeDisplayLang]
+  );
 
   const timeWindows = useMemo(
     () =>
       computePodcastTurnWindows(
         turns,
-        showArabicText ? 'ar' : 'fr',
+        activeDisplayLang,
         duration > 0 ? duration : turns.length * 10
       ),
-    [turns, showArabicText, duration]
+    [turns, activeDisplayLang, duration]
   );
+
+  useEffect(() => {
+    if (!episode) {
+      setSelectedLang(uiLang);
+      setActiveDisplayLang(uiLang);
+    }
+  }, [uiLang, episode]);
 
   useEffect(() => {
     setActiveTurnIdx(0);
@@ -93,10 +115,17 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
     setDuration(0);
     setIsPlaying(false);
     setIsSpeechReading(false);
+    if (episode?.language) {
+      setActiveDisplayLang(episode.language);
+      setSelectedLang(episode.language);
+    }
+    if (episode?.engine) {
+      setSelectedEngine(episode.engine);
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
-  }, [episode?.id]);
+  }, [episode?.id, episode?.language, episode?.engine]);
 
   useEffect(() => {
     return () => {
@@ -110,13 +139,30 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
     if (audioRef.current) {
       audioRef.current.playbackRate = playbackRate;
     }
-  }, [playbackRate, episode?.audioUrl]);
+  }, [playbackRate, activeAudio.audioUrl]);
 
   const activeTurn = turns[activeTurnIdx] ?? turns[0] ?? null;
 
+  const handleSwitchEpisodeLang = (nextLang: PodcastLang) => {
+    if (nextLang === activeDisplayLang) return;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsPlaying(false);
+    setIsSpeechReading(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setActiveDisplayLang(nextLang);
+    setSelectedLang(nextLang);
+  };
+
   const handleTogglePlayAudio = async () => {
     const audio = audioRef.current;
-    if (!audio || !episode?.audioUrl) return;
+    if (!audio || !activeAudio.audioUrl) return;
     if (isPlaying) {
       audio.pause();
       setIsPlaying(false);
@@ -134,7 +180,7 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
     if (idx < 0 || idx >= turns.length) return;
     setActiveTurnIdx(idx);
     const audio = audioRef.current;
-    if (audio && episode?.audioUrl && timeWindows[idx]) {
+    if (audio && activeAudio.audioUrl && timeWindows[idx]) {
       audio.currentTime = timeWindows[idx].startSec;
       setCurrentTime(timeWindows[idx].startSec);
       if (!isPlaying) {
@@ -298,6 +344,41 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
               </button>
             </div>
 
+            {/* Podcast Language Selector (Arabic or French) */}
+            <div className="flex flex-wrap items-center gap-2.5" role="group" aria-label={dict.podcastLangLabel}>
+              <span className="text-xs font-bold text-slate-600">{dict.podcastLangLabel}</span>
+
+              <button
+                type="button"
+                onClick={() => setSelectedLang('ar')}
+                aria-pressed={selectedLang === 'ar'}
+                data-testid="podcast-lang-ar"
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  selectedLang === 'ar'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <Languages className="w-3.5 h-3.5" />
+                <span>{dict.podcastLangAr}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedLang('fr')}
+                aria-pressed={selectedLang === 'fr'}
+                data-testid="podcast-lang-fr"
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  selectedLang === 'fr'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <Languages className="w-3.5 h-3.5" />
+                <span>{dict.podcastLangFr}</span>
+              </button>
+            </div>
+
             {/* Focus input + Generate trigger */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <input
@@ -310,7 +391,7 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
               />
               <button
                 type="button"
-                onClick={() => onGeneratePodcast(selectedEngine, focusPrompt)}
+                onClick={() => onGeneratePodcast(selectedEngine, focusPrompt, selectedLang)}
                 disabled={isGenerating}
                 data-testid="podcast-generate-btn"
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-700 hover:to-blue-700 disabled:opacity-60 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
@@ -328,12 +409,12 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
             className="text-xs sm:text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 break-words overflow-hidden"
           >
             <span className="leading-relaxed">{error}</span>
-            {errorCode === 'MISSING_MISTRAL_KEY' && (
+            {(errorCode === 'MISSING_MISTRAL_KEY' || errorCode === 'MISTRAL_TIER_ERROR') && (
               <button
                 type="button"
                 onClick={() => {
                   setSelectedEngine('gemini');
-                  onGeneratePodcast('gemini', focusPrompt);
+                  onGeneratePodcast('gemini', focusPrompt, selectedLang);
                 }}
                 disabled={isGenerating}
                 className="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -390,10 +471,11 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
         <div className="space-y-6">
           {/* Interactive Dark Studio Video-Slide & Audio Player */}
           <section className="bg-[#0F1622] border border-[#243244] text-slate-100 rounded-3xl p-5 sm:p-8 shadow-xl space-y-6">
-            {episode.audioUrl && (
+            {activeAudio.audioUrl && (
               <audio
+                key={`${episode.id}-${activeDisplayLang}-${activeAudio.audioUrl}`}
                 ref={audioRef}
-                src={episode.audioUrl}
+                src={activeAudio.audioUrl}
                 onTimeUpdate={handleAudioTimeUpdate}
                 onLoadedMetadata={() => {
                   if (audioRef.current) {
@@ -407,15 +489,15 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
             )}
 
             {/* Episode Metadata Header */}
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#223044] pb-4">
-              <div className="space-y-1.5 flex-1 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-[#223044] pb-4">
+              <div className="space-y-1.5 flex-1 min-w-0 w-full">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
                   <span className="px-2.5 py-0.5 rounded-md bg-violet-500/20 border border-violet-400/40 text-violet-200 font-semibold uppercase">
                     {episode.engine === 'mistral' ? 'Mistral AI' : 'Gemini AI'} · {episode.modelUsed}
                   </span>
-                  {episode.audioModel && (
+                  {activeAudio.audioModel && (
                     <span className="px-2.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-300">
-                      Audio: {episode.audioModel}
+                      Audio ({activeDisplayLang.toUpperCase()}): {activeAudio.audioModel}
                     </span>
                   )}
                 </div>
@@ -433,20 +515,40 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowArabicText((prev) => !prev)}
-                aria-pressed={showArabicText}
-                data-testid="podcast-translate-btn"
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer shrink-0 ${
-                  showArabicText
-                    ? 'bg-amber-500/15 border-amber-400/50 text-amber-200 hover:bg-amber-500/25'
-                    : 'bg-[#1C2839] border-[#31445E] text-blue-200 hover:border-blue-400 hover:text-white'
-                }`}
+              <div
+                className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#162030] border border-[#2B3B52] shrink-0"
+                role="group"
+                aria-label={dict.podcastLangLabel}
               >
-                <Languages className="w-3.5 h-3.5" />
-                <span>{showArabicText ? dict.testMeShowFrench : dict.testMeTranslateToAr}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchEpisodeLang('ar')}
+                  aria-pressed={activeDisplayLang === 'ar'}
+                  data-testid="podcast-episode-lang-ar"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    activeDisplayLang === 'ar'
+                      ? 'bg-amber-500/25 border border-amber-400/60 text-amber-100'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Languages className="w-3.5 h-3.5" />
+                  <span>{dict.podcastLangAr}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchEpisodeLang('fr')}
+                  aria-pressed={activeDisplayLang === 'fr'}
+                  data-testid="podcast-episode-lang-fr"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    activeDisplayLang === 'fr'
+                      ? 'bg-blue-500/30 border border-blue-400/60 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Languages className="w-3.5 h-3.5" />
+                  <span>{dict.podcastLangFr}</span>
+                </button>
+              </div>
             </div>
 
             {/* Active Visual Video Slide */}
@@ -467,7 +569,13 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
                           : 'bg-violet-500/20 text-violet-200 border border-violet-400/40'
                       }`}
                     >
-                      {activeTurn.speaker === 'Prof' ? 'Professeur' : 'Étudiant'}
+                      {showArabicText
+                        ? activeTurn.speaker === 'Prof'
+                          ? 'الأستاذ'
+                          : 'الطالب'
+                        : activeTurn.speaker === 'Prof'
+                        ? 'Professeur'
+                        : 'Étudiant'}
                     </span>
                     <span
                       className="text-xs sm:text-sm font-bold text-slate-200"
@@ -529,7 +637,7 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
 
             {/* Playback Controls Bar */}
             <div className="bg-[#151F2E] border border-[#27364B] rounded-2xl p-4 space-y-3">
-              {episode.audioUrl ? (
+              {activeAudio.audioUrl ? (
                 <>
                   <div className="flex items-center gap-3" dir="ltr">
                     <span className="text-xs font-mono text-slate-400 tabular-nums w-11">
@@ -591,8 +699,8 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
                         {playbackRate}x
                       </button>
                       <a
-                        href={episode.audioUrl}
-                        download={`${episode.moduleId}-podcast.wav`}
+                        href={activeAudio.audioUrl}
+                        download={`${episode.moduleId}-podcast-${activeDisplayLang}.wav`}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1D2A3D] border border-[#2F415B] text-xs font-semibold text-emerald-300 hover:bg-[#26374E] transition-colors"
                       >
                         <Download className="w-3.5 h-3.5" />
@@ -606,14 +714,18 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => onGenerateAudio(episode, showArabicText ? 'ar' : 'fr')}
+                      onClick={() => onGenerateAudio(episode, activeDisplayLang)}
                       disabled={isGeneratingAudio}
                       data-testid="podcast-synthesize-audio-btn"
                       className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
                     >
                       <Volume2 className={`w-4 h-4 ${isGeneratingAudio ? 'animate-pulse' : ''}`} />
                       <span>
-                        {isGeneratingAudio ? dict.podcastAudioGenerating : dict.podcastGenerateAudioBtn}
+                        {isGeneratingAudio
+                          ? dict.podcastAudioGenerating
+                          : activeDisplayLang === 'ar'
+                          ? dict.podcastGenerateAudioArBtn
+                          : dict.podcastGenerateAudioFrBtn}
                       </span>
                     </button>
 
@@ -665,8 +777,14 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
                             turn.speaker === 'Prof' ? 'text-blue-700' : 'text-violet-700'
                           }`}
                         >
-                          {turn.speaker === 'Prof' ? 'Professeur' : 'Étudiant'} ·{' '}
-                          {showArabicText ? turn.chapterTitleAr : turn.chapterTitleFr}
+                          {showArabicText
+                            ? turn.speaker === 'Prof'
+                              ? 'الأستاذ'
+                              : 'الطالب'
+                            : turn.speaker === 'Prof'
+                            ? 'Professeur'
+                            : 'Étudiant'}{' '}
+                          · {showArabicText ? turn.chapterTitleAr : turn.chapterTitleFr}
                         </span>
                         <span className="font-mono text-[11px] text-slate-400" dir="ltr">
                           #{idx + 1}

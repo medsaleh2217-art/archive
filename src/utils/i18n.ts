@@ -193,6 +193,71 @@ export interface UiDictionary {
   podcastTranscriptTitle: string;
   podcastDownloadAudio: string;
   podcastTryGeminiFallback: string;
+  podcastLangLabel: string;
+  podcastLangAr: string;
+  podcastLangFr: string;
+  podcastGenerateAudioArBtn: string;
+  podcastGenerateAudioFrBtn: string;
+  podcastSpeakerProf: string;
+  podcastSpeakerStudent: string;
+  authSignInBtn: string;
+  authSignOutBtn: string;
+  authModalTitleSignIn: string;
+  authModalTitleSignUp: string;
+  authModalSubtitle: string;
+  authTabSignIn: string;
+  authTabSignUp: string;
+  authGoogleBtn: string;
+  authDividerOr: string;
+  authNameLabel: string;
+  authNamePlaceholder: string;
+  authEmailLabel: string;
+  authEmailPlaceholder: string;
+  authPasswordLabel: string;
+  authPasswordPlaceholder: string;
+  authForgotPassword: string;
+  authResetSent: string;
+  authSubmitSignIn: string;
+  authSubmitSignUp: string;
+  authVerifyTitle: string;
+  authVerifyDesc: string;
+  authVerifyResend: string;
+  authVerifyRefresh: string;
+  authVerifyResentSuccess: string;
+  authErrorEmailDisabled: string;
+  authErrorInvalidCreds: string;
+  authErrorEmailInUse: string;
+  authErrorWeakPassword: string;
+  authErrorPopupClosed: string;
+  adminBadge: string;
+  adminPanelBtn: string;
+  adminPanelTitle: string;
+  adminPanelSubtitle: string;
+  adminTabPending: string;
+  adminTabAll: string;
+  adminTabLogos: string;
+  adminApproveBtn: string;
+  adminRejectBtn: string;
+  adminNoPendingTitle: string;
+  adminNoPendingDesc: string;
+  adminSyncLogosBtn: string;
+  adminSyncingLogos: string;
+  adminSyncLogosDone: string;
+  adminChangeLogoBtn: string;
+  adminMissingBinaryBadge: string;
+  adminRecoverablePdfBadge: string;
+  adminRecoverablePdfHint: string;
+  adminRecoverBrowserBtn: string;
+  adminSyncSingleBtn: string;
+  adminFirebaseStoredBadge: string;
+  adminLocalOnlyBadge: string;
+  adminReuploadPdfHint: string;
+  statusApproved: string;
+  statusPending: string;
+  statusRejected: string;
+  uploadPendingNotice: string;
+  uploadSubmittedPendingToast: string;
+  uploadSubmittedApprovedToast: string;
 }
 
 const AR_DICT: UiDictionary = {
@@ -388,6 +453,71 @@ const AR_DICT: UiDictionary = {
   podcastTranscriptTitle: 'مسار الحلقة والشرائح التفاعلية',
   podcastDownloadAudio: 'تنزيل الصوت (WAV)',
   podcastTryGeminiFallback: 'التجربة الآن بالمحرك المدمج (Gemini)',
+  podcastLangLabel: 'لغة البودكاست:',
+  podcastLangAr: 'العربية',
+  podcastLangFr: 'Français (الفرنسية)',
+  podcastGenerateAudioArBtn: 'توليد الصوت بالعربية (WAV)',
+  podcastGenerateAudioFrBtn: 'توليد الصوت بالفرنسية (WAV)',
+  podcastSpeakerProf: 'الأستاذ',
+  podcastSpeakerStudent: 'الطالب',
+  authSignInBtn: 'تسجيل الدخول',
+  authSignOutBtn: 'خروج',
+  authModalTitleSignIn: 'تسجيل الدخول لإضافة الملفات',
+  authModalTitleSignUp: 'إنشاء حساب جديد',
+  authModalSubtitle: 'تصفح الملفات متاح للجميع، لكن إضافة ملفات جديدة تتطلب تسجيل الدخول ليتمكن المدير من مراجعتها.',
+  authTabSignIn: 'تسجيل الدخول',
+  authTabSignUp: 'إنشاء حساب',
+  authGoogleBtn: 'المتابعة بحساب جوجل (Google)',
+  authDividerOr: 'أو عبر البريد الإلكتروني',
+  authNameLabel: 'الاسم الكامل',
+  authNamePlaceholder: 'مثال: محمد صالح',
+  authEmailLabel: 'البريد الإلكتروني',
+  authEmailPlaceholder: 'student@example.com',
+  authPasswordLabel: 'كلمة المرور',
+  authPasswordPlaceholder: '6 أحرف على الأقل',
+  authForgotPassword: 'نسيت كلمة المرور؟',
+  authResetSent: 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.',
+  authSubmitSignIn: 'دخول بالبريد الإلكتروني',
+  authSubmitSignUp: 'إنشاء الحساب',
+  authVerifyTitle: 'تأكيد البريد الإلكتروني مطلوب',
+  authVerifyDesc: 'تم إرسال رابط التفعيل إلى بريدك الإلكتروني. اضغط على الرابط ثم اضغط «تحقق الآن» للمتابعة، أو ادخل بحساب جوجل للتفعيل الفوري.',
+  authVerifyResend: 'إعادة إرسال رابط التفعيل',
+  authVerifyRefresh: 'تحقق الآن',
+  authVerifyResentSuccess: 'تم إعادة إرسال رابط التفعيل بنجاح.',
+  authErrorEmailDisabled: 'تسجيل الدخول بالبريد الإلكتروني وكلمة المرور غير مفعّل بعد في Firebase Authentication — فعّله من لوحة Firebase أو استخدم جوجل الآن.',
+  authErrorInvalidCreds: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+  authErrorEmailInUse: 'هذا البريد الإلكتروني مسجل مسبقاً. جرّب تسجيل الدخول.',
+  authErrorWeakPassword: 'كلمة المرور ضعيفة جداً (يجب أن تكون 6 أحرف على الأقل).',
+  authErrorPopupClosed: 'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.',
+  adminBadge: 'مدير الموقع',
+  adminPanelBtn: 'لوحة الإدارة',
+  adminPanelTitle: 'لوحة إدارة المنصة واعتماد الملفات',
+  adminPanelSubtitle: 'مراجعة طلبات رفع الملفات الجديدة، إدارة الأرشيف، وحفظ الملفات والشعارات في Firebase.',
+  adminTabPending: 'بانتظار الموافقة',
+  adminTabAll: 'كل الملفات',
+  adminTabLogos: 'شعارات المواد و Firebase',
+  adminApproveBtn: 'موافقة ونشر',
+  adminRejectBtn: 'رفض / إلغاء',
+  adminNoPendingTitle: 'لا توجد ملفات بانتظار المراجعة حالياً',
+  adminNoPendingDesc: 'كل الملفات المرفوعة من الطلبة تمت مراجعتها. ستظهر هنا أي مشاركة جديدة تلقائياً.',
+  adminSyncLogosBtn: 'حفظ كل الشعارات والملفات المتاحة في Firebase',
+  adminSyncingLogos: 'جاري المزامنة مع Firebase...',
+  adminSyncLogosDone: 'تم حفظ الشعارات والملفات المتاحة في Firebase Firestore بنجاح.',
+  adminChangeLogoBtn: 'تغيير الشعار',
+  adminMissingBinaryBadge: 'نسخة PDF مفقودة من الخادم والمتصفح — أعد رفعها لحفظها في Firebase',
+  adminRecoverablePdfBadge: 'موجود في ذاكرة هذا المتصفح — جاهز للرفع التلقائي إلى Firebase',
+  adminRecoverablePdfHint: 'تم العثور على ملفات PDF محفوظة داخل ذاكرة هذا المتصفح (IndexedDB)! اضغط على الزر لاستردادها ورفعها إلى Firebase تلقائياً دون البحث عنها في جهازك.',
+  adminRecoverBrowserBtn: 'استرداد وحفظ في Firebase الآن',
+  adminSyncSingleBtn: 'رفع إلى Firebase',
+  adminFirebaseStoredBadge: 'مخزّن في Firebase',
+  adminLocalOnlyBadge: 'محلي فقط (غير مزامن)',
+  adminReuploadPdfHint: 'ملاحظة: ملفات PDF القديمة التي لم تعد على الخادم المؤقت ولا في ذاكرة هذا المتصفح تحتاج لإعادة رفعها (أو فتح الموقع من المتصفح الذي رُفعت منه أول مرة والضغط على زر المزامنة).',
+  statusApproved: 'منشور',
+  statusPending: 'بانتظار موافقة المدير',
+  statusRejected: 'مرفوض',
+  uploadPendingNotice: 'سيُرسل هذا الملف إلى مدير الموقع للمراجعة والموافقة قبل نشره لجميع الطلبة.',
+  uploadSubmittedPendingToast: 'تم رفع الملف بنجاح وإرساله لمراجعة مدير الموقع قبل النشر.',
+  uploadSubmittedApprovedToast: 'تم رفع الملف ونشره مباشرة في الأرشيف وحفظه في Firebase.',
 };
 
 const FR_DICT: UiDictionary = {
@@ -583,6 +713,71 @@ const FR_DICT: UiDictionary = {
   podcastTranscriptTitle: 'Chapitres & Transcription synchronisée',
   podcastDownloadAudio: 'Télécharger WAV',
   podcastTryGeminiFallback: 'Générer avec le moteur intégré (Gemini)',
+  podcastLangLabel: 'Langue du podcast :',
+  podcastLangAr: 'Arabe (العربية)',
+  podcastLangFr: 'Français',
+  podcastGenerateAudioArBtn: 'Générer l’audio en arabe (WAV)',
+  podcastGenerateAudioFrBtn: 'Générer l’audio en français (WAV)',
+  podcastSpeakerProf: 'Professeur',
+  podcastSpeakerStudent: 'Étudiant',
+  authSignInBtn: 'Connexion',
+  authSignOutBtn: 'Déconnexion',
+  authModalTitleSignIn: 'Connexion requise pour publier',
+  authModalTitleSignUp: 'Créer un compte étudiant',
+  authModalSubtitle: 'La consultation des cours est libre, mais le dépôt de fichiers nécessite une connexion et une validation par l’administrateur.',
+  authTabSignIn: 'Se connecter',
+  authTabSignUp: 'Créer un compte',
+  authGoogleBtn: 'Continuer avec Google',
+  authDividerOr: 'ou par e-mail',
+  authNameLabel: 'Nom complet',
+  authNamePlaceholder: 'Ex : Mohamed Saleh',
+  authEmailLabel: 'Adresse e-mail',
+  authEmailPlaceholder: 'etudiant@exemple.com',
+  authPasswordLabel: 'Mot de passe',
+  authPasswordPlaceholder: '6 caractères minimum',
+  authForgotPassword: 'Mot de passe oublié ?',
+  authResetSent: 'Un lien de réinitialisation a été envoyé à votre adresse e-mail.',
+  authSubmitSignIn: 'Se connecter par e-mail',
+  authSubmitSignUp: 'Créer le compte',
+  authVerifyTitle: 'Vérification de l’e-mail requise',
+  authVerifyDesc: 'Un lien de validation a été envoyé dans votre boîte mail. Ouvrez-le puis cliquez sur « Vérifier maintenant », ou connectez-vous avec Google.',
+  authVerifyResend: 'Renvoyer le lien',
+  authVerifyRefresh: 'Vérifier maintenant',
+  authVerifyResentSuccess: 'E-mail de vérification renvoyé.',
+  authErrorEmailDisabled: 'La connexion par e-mail/mot de passe n’est pas encore activée dans la console Firebase Authentication. Activez-la ou utilisez Google.',
+  authErrorInvalidCreds: 'E-mail ou mot de passe incorrect.',
+  authErrorEmailInUse: 'Cette adresse e-mail est déjà utilisée. Essayez de vous connecter.',
+  authErrorWeakPassword: 'Mot de passe trop court (6 caractères minimum).',
+  authErrorPopupClosed: 'La fenêtre de connexion a été fermée avant la fin.',
+  adminBadge: 'Administrateur',
+  adminPanelBtn: 'Administration',
+  adminPanelTitle: 'Panneau d’administration & Modération',
+  adminPanelSubtitle: 'Validez ou rejetez les documents soumis et synchronisez fichiers et logos dans Firebase Firestore.',
+  adminTabPending: 'En attente',
+  adminTabAll: 'Tous les fichiers',
+  adminTabLogos: 'Logos & Firebase',
+  adminApproveBtn: 'Approuver & Publier',
+  adminRejectBtn: 'Rejeter',
+  adminNoPendingTitle: 'Aucun fichier en attente de validation',
+  adminNoPendingDesc: 'Toutes les soumissions ont été traitées. Les prochains dépôts apparaîtront ici.',
+  adminSyncLogosBtn: 'Sauvegarder tous les logos & fichiers disponibles dans Firebase',
+  adminSyncingLogos: 'Synchronisation Firebase en cours...',
+  adminSyncLogosDone: 'Logos des matières et fichiers disponibles synchronisés dans Firebase Firestore.',
+  adminChangeLogoBtn: 'Changer le logo',
+  adminMissingBinaryBadge: 'PDF introuvable sur le serveur et ce navigateur — réimportez-le',
+  adminRecoverablePdfBadge: 'Présent dans ce navigateur — prêt pour envoi auto vers Firebase',
+  adminRecoverablePdfHint: 'Des fichiers PDF sont encore en cache dans ce navigateur (IndexedDB) ! Cliquez pour les récupérer automatiquement vers Firebase sans avoir besoin des fichiers originaux.',
+  adminRecoverBrowserBtn: 'Récupérer vers Firebase maintenant',
+  adminSyncSingleBtn: 'Envoyer vers Firebase',
+  adminFirebaseStoredBadge: 'Stocké dans Firebase',
+  adminLocalOnlyBadge: 'Local uniquement',
+  adminReuploadPdfHint: 'Note : les anciens PDF absents du serveur et du cache de ce navigateur doivent être réimportés (ou synchronisés depuis le navigateur d’origine).',
+  statusApproved: 'Publié',
+  statusPending: 'En attente de validation',
+  statusRejected: 'Rejeté',
+  uploadPendingNotice: 'Votre document sera transmis à l’administrateur pour vérification avant d’être visible par toute la promotion.',
+  uploadSubmittedPendingToast: 'Fichier envoyé avec succès ! Il sera publié après validation par l’administrateur.',
+  uploadSubmittedApprovedToast: 'Fichier publié directement et enregistré dans Firebase.',
 };
 
 export function getUiDict(lang: UiLang): UiDictionary {
