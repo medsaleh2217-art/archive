@@ -5,6 +5,7 @@ import {
   FileText,
   Image as ImageIcon,
   Loader2,
+  Play,
   RotateCw,
   Upload,
   X,
@@ -20,6 +21,7 @@ import {
   isImageMaterialRecord,
   sanitizeFileName,
 } from '../utils/studyLogic';
+import { detectSandboxLanguage, type SandboxLanguage } from '../utils/codeRunner';
 import { resolveMaterialImageBytes, resolvePdfBytes } from '../utils/pdfStorage';
 import { PdfCanvasViewer } from './PdfCanvasViewer';
 
@@ -29,6 +31,7 @@ interface DocumentReaderModalProps {
   dict: UiDictionary;
   canManageCurrent?: boolean;
   onReuploadCorrupted?: (material: CohortMaterial) => void;
+  onOpenSandbox?: (code: string, language: SandboxLanguage, sourceLabel?: string) => void;
   onClose: () => void;
 }
 
@@ -438,6 +441,7 @@ export const DocumentReaderModal: React.FC<DocumentReaderModalProps> = ({
   dict,
   canManageCurrent = false,
   onReuploadCorrupted,
+  onOpenSandbox,
   onClose,
 }) => {
   React.useEffect(() => {
@@ -542,12 +546,34 @@ export const DocumentReaderModal: React.FC<DocumentReaderModalProps> = ({
                     key={index}
                     className="bg-slate-900 text-slate-100 rounded-2xl p-4 sm:p-5 overflow-x-auto border border-slate-800"
                   >
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 pb-2.5 mb-3 border-b border-slate-800 font-mono">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 pb-2.5 mb-3 border-b border-slate-800 font-mono">
                       <span className="inline-flex items-center gap-1.5">
                         <FileText className="w-3.5 h-3.5 text-sky-400" />
                         {material.fileName}
                       </span>
-                      <span>{block.lang || 'DA2I Preview'}</span>
+                      <div className="flex items-center gap-2">
+                        <span>{block.lang || 'DA2I Preview'}</span>
+                        {onOpenSandbox && (
+                          <button
+                            type="button"
+                            data-testid="reader-run-sandbox-btn"
+                            onClick={() =>
+                              onOpenSandbox(
+                                block.body,
+                                detectSandboxLanguage({
+                                  fileName: material.fileName,
+                                  blockLang: block.lang,
+                                }),
+                                material.title
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 text-[11px] font-sans font-semibold transition-colors cursor-pointer"
+                          >
+                            <Play className="w-3 h-3" />
+                            <span>{dict.sandboxRunInSandboxBtn}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <pre className="text-xs sm:text-[13px] leading-relaxed font-mono text-sky-300 whitespace-pre-wrap">
                       <code>{block.body}</code>

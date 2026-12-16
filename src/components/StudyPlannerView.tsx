@@ -1,22 +1,28 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Calendar,
   CheckCircle2,
   Circle,
   Clock,
+  FileText,
+  Gauge,
+  Layers,
   Loader2,
   Pause,
   Play,
   Plus,
   RotateCcw,
   Sparkles,
+  Target,
   Timer,
   Trash2,
 } from 'lucide-react';
 import type {
   AcademicModule,
+  ModuleReadinessSummary,
   StudyTaskItem,
   StudyTaskKind,
   StudyTaskPriority,
@@ -32,6 +38,7 @@ import {
 interface StudyPlannerViewProps {
   tasks: StudyTaskItem[];
   modules: AcademicModule[];
+  readinessSummaries?: ModuleReadinessSummary[];
   defaultModuleId: string;
   prefilledTitle?: string;
   hasUploadedMaterials: boolean;
@@ -42,6 +49,7 @@ interface StudyPlannerViewProps {
   onToggleTask: (taskId: string) => void;
   onDeleteTask: (taskId: string) => void;
   onGenerateAiPlan: () => void;
+  onOpenSubjectTool?: (moduleId: string, tool: 'testme' | 'flashcards' | 'cheatsheet') => void;
   onBackHome: () => void;
 }
 
@@ -52,6 +60,7 @@ const POMODORO_SECONDS = 25 * 60;
 export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
   tasks,
   modules,
+  readinessSummaries = [],
   defaultModuleId,
   prefilledTitle = '',
   hasUploadedMaterials,
@@ -62,6 +71,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
   onToggleTask,
   onDeleteTask,
   onGenerateAiPlan,
+  onOpenSubjectTool,
   onBackHome,
 }) => {
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -303,6 +313,138 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
         >
           {dict.aiErrorPrefix} {aiError}
         </div>
+      )}
+
+      {/* Exam Readiness Dashboard */}
+      {readinessSummaries.length > 0 && (
+        <section
+          data-testid="readiness-dashboard"
+          className="bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Gauge className="w-5 h-5 text-blue-600 shrink-0" />
+              <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                {dict.readinessSectionTitle}
+              </h2>
+            </div>
+            <span className="text-xs font-mono text-slate-500 tabular-nums" dir="ltr">
+              {readinessSummaries.filter((r) => r.totalMaterials > 0).length} / {readinessSummaries.length}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {readinessSummaries.map((summary) => {
+              const mod = modules.find((m) => m.id === summary.moduleId);
+              if (!mod) return null;
+              const isHighReady = summary.scorePct >= 75;
+              const isMidReady = summary.scorePct >= 40 && summary.scorePct < 75;
+              const barColor = isHighReady
+                ? 'bg-emerald-500'
+                : isMidReady
+                ? 'bg-amber-500'
+                : 'bg-blue-600';
+
+              return (
+                <article
+                  key={summary.moduleId}
+                  className="rounded-2xl border border-slate-200/90 bg-slate-50/75 p-4 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 ltr-academic text-left" dir="ltr">
+                        <span className="font-mono text-[11px] font-bold text-blue-600">
+                          {mod.code}
+                        </span>
+                        <h3 className="text-sm font-bold text-slate-900 truncate">
+                          {mod.titleFr}
+                        </h3>
+                      </div>
+                      <span
+                        className={`shrink-0 font-mono text-xs font-extrabold px-2 py-0.5 rounded-lg tabular-nums ${
+                          isHighReady
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : isMidReady
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-200 text-slate-800'
+                        }`}
+                        dir="ltr"
+                      >
+                        {summary.scorePct}%
+                      </span>
+                    </div>
+
+                    <div className="h-2 bg-slate-200/80 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${barColor}`}
+                        style={{ width: `${summary.scorePct}%` }}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-600 tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <FileText className="w-3.5 h-3.5 text-slate-400" />
+                        <span>
+                          {summary.untestedMaterials.length} {dict.readinessUntestedLabel}
+                        </span>
+                      </span>
+                      <span className="text-slate-300" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Layers className="w-3.5 h-3.5 text-slate-400" />
+                        <span>
+                          {summary.dueCardsCount} {dict.readinessDueCardsLabel}
+                        </span>
+                      </span>
+                    </div>
+
+                    {summary.weakTopics.length > 0 && (
+                      <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200/80 rounded-xl px-2.5 py-1.5 flex items-start gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span className="line-clamp-2">
+                          {dict.readinessWeakTopicsLabel}{' '}
+                          <span className="font-semibold ltr-academic" dir="ltr">
+                            {summary.weakTopics.map((w) => w.topic).join(' · ')}
+                          </span>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {onOpenSubjectTool && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/70">
+                      <button
+                        type="button"
+                        onClick={() => onOpenSubjectTool(mod.id, 'testme')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-blue-600 hover:bg-blue-700 text-white transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Target className="w-3 h-3" />
+                        <span>{dict.readinessPracticeTdBtn}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSubjectTool(mod.id, 'flashcards')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Layers className="w-3 h-3 text-indigo-600" />
+                        <span>{dict.readinessReviewCardsBtn}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSubjectTool(mod.id, 'cheatsheet')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <FileText className="w-3 h-3 text-emerald-600" />
+                        <span>PDF</span>
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Add Revision Task Form */}

@@ -95,15 +95,15 @@ service cloud.firestore {
         && data.moduleId.size() <= 64
         && data.moduleId.matches('^[a-zA-Z0-9_\\-]+$')
         && data.title is string
-        && data.title.size() >= 2
+        && data.title.size() >= 1
         && data.title.size() <= 160
         && data.category in ['cours', 'td', 'devoir', 'examen']
         && data.cohortYear is string
-        && data.cohortYear.size() >= 4
+        && data.cohortYear.size() >= 1
         && data.cohortYear.size() <= 32
         && data.fileType in ['markdown', 'code', 'text', 'pdf', 'image']
         && data.fileName is string
-        && data.fileName.size() >= 3
+        && data.fileName.size() >= 1
         && data.fileName.size() <= 140
         && data.content is string
         && data.content.size() <= 80000
@@ -207,12 +207,26 @@ service cloud.firestore {
       }
     }
 
+    function parentMaterialExists(materialId) {
+      return exists(/databases/$(database)/documents/materials/$(materialId));
+    }
+
+    function parentMaterial(materialId) {
+      return get(/databases/$(database)/documents/materials/$(materialId)).data;
+    }
+
     match /materials/{materialId} {
       allow get: if isValidId(materialId)
         && (
-          (existing().visibility == 'cohort' && existing().status == 'approved')
-          || isAdmin()
-          || (isSignedIn() && existing().ownerId == request.auth.uid)
+          isAdmin()
+          || (resource == null && isSignedIn())
+          || (
+            resource != null
+            && (
+              (existing().visibility == 'cohort' && existing().status == 'approved')
+              || (isSignedIn() && existing().ownerId == request.auth.uid)
+            )
+          )
         );
       allow list: if (
           (resource.data.visibility == 'cohort' && resource.data.status == 'approved')
@@ -273,24 +287,34 @@ service cloud.firestore {
           && (
             isAdmin()
             || (
-              get(/databases/$(database)/documents/materials/$(materialId)).data.visibility == 'cohort'
-              && get(/databases/$(database)/documents/materials/$(materialId)).data.status == 'approved'
-            )
-            || (
-              isSignedIn()
-              && get(/databases/$(database)/documents/materials/$(materialId)).data.ownerId == request.auth.uid
+              parentMaterialExists(materialId)
+              && (
+                (
+                  parentMaterial(materialId).visibility == 'cohort'
+                  && parentMaterial(materialId).status == 'approved'
+                )
+                || (
+                  isSignedIn()
+                  && parentMaterial(materialId).ownerId == request.auth.uid
+                )
+              )
             )
           );
         allow list: if isValidId(materialId)
           && (
             isAdmin()
             || (
-              get(/databases/$(database)/documents/materials/$(materialId)).data.visibility == 'cohort'
-              && get(/databases/$(database)/documents/materials/$(materialId)).data.status == 'approved'
-            )
-            || (
-              isSignedIn()
-              && get(/databases/$(database)/documents/materials/$(materialId)).data.ownerId == request.auth.uid
+              parentMaterialExists(materialId)
+              && (
+                (
+                  parentMaterial(materialId).visibility == 'cohort'
+                  && parentMaterial(materialId).status == 'approved'
+                )
+                || (
+                  isSignedIn()
+                  && parentMaterial(materialId).ownerId == request.auth.uid
+                )
+              )
             )
           );
         allow create: if isValidId(materialId)
@@ -300,7 +324,10 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && (
             isAdmin()
-            || get(/databases/$(database)/documents/materials/$(materialId)).data.ownerId == request.auth.uid
+            || (
+              parentMaterialExists(materialId)
+              && parentMaterial(materialId).ownerId == request.auth.uid
+            )
           );
         allow update: if false;
         allow delete: if isValidId(materialId)
@@ -308,13 +335,21 @@ service cloud.firestore {
           && isVerifiedUser()
           && (
             isAdmin()
-            || get(/databases/$(database)/documents/materials/$(materialId)).data.ownerId == request.auth.uid
+            || (
+              parentMaterialExists(materialId)
+              && parentMaterial(materialId).ownerId == request.auth.uid
+            )
           );
       }
     }
 
     match /moduleLogos/{moduleId} {
-      allow get: if isValidId(moduleId) && (existing().isPublic == true || isAdmin());
+      allow get: if isValidId(moduleId)
+        && (
+          isAdmin()
+          || (resource == null && isSignedIn())
+          || (resource != null && existing().isPublic == true)
+        );
       allow list: if resource.data.isPublic == true || isAdmin();
       allow create: if isValidId(moduleId)
         && isAdmin()

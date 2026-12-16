@@ -3,13 +3,19 @@ import assert from 'node:assert/strict';
 import {
   ADMIN_EMAIL,
   buildMistralCandidateModels,
+  buildModuleCheatSheetData,
   canIncludePdfBase64InRequest,
   canManageMaterial,
   canViewMaterial,
+  clampQuestionCount,
+  computeModuleReadiness,
+  computeNextCardSchedule,
   computePodcastTurnWindows,
   computeTaskCompletionStats,
+  countDueFlashcards,
   countMaterialsByCategory,
   countMindMapNodes,
+  dedupeGeneratedChallenges,
   deriveTitleFromFileName,
   detectImageMimeFromBytes,
   detectImageMimeFromFileName,
@@ -18,6 +24,7 @@ import {
   extractCleanAiErrorMessage,
   extractCohortYears,
   extractUploadedPdfFileName,
+  filterChallengesBySelectedMaterials,
   filterMaterials,
   findActivePodcastTurnIndex,
   groupModulesByCode,
@@ -29,13 +36,16 @@ import {
   isMistralTierOrAccessError,
   joinBase64Chunks,
   mergePodcastAudioResult,
+  orderFlashcardsForReview,
   parseCodeTemplateBlanks,
   parseSafeJsonText,
   partitionMaterialsByStatus,
+  recordChallengeAttempt,
   removeMaterialById,
   resolveChallengeTexts,
   resolvePodcastAudioForLang,
   resolvePodcastAudioPayload,
+  resolveSelectedMaterials,
   sanitizeFileName,
   sanitizeScheduleTime,
   selectFlashcardSourceMaterials,
@@ -674,6 +684,241 @@ test('image helpers detect JPEG/PNG/WebP filenames, magic bytes, and corrupted U
     true
   );
 });
+
+test('clampQuestionCount enforces min/max bounds and safe numeric fallback', () => {
+  assert.equal(clampQuestionCount(5, 1, 12, 4), 5);
+  assert.equal(clampQuestionCount(0, 1, 12, 4), 1);
+  assert.equal(clampQuestionCount(99, 1, 12, 4), 12);
+  assert.equal(clampQuestionCount('invalid', 1, 12, 4), 4);
+  assert.equal(clampQuestionCount(undefined, 1, 20, 6), 6);
+});
+
+test('dedupeGeneratedChallenges removes duplicate prompts, duplicate templates, and previously asked prompts', () => {
+  const candidates = [
+    {
+      promptFr: 'Complétez la requête SELECT sur Etudiant.',
+      codeTemplate: 'SELECT ___1___ FROM Etudiant;',
+    },
+    {
+      promptFr: 'Complétez la requête SELECT sur Etudiant!',
+      codeTemplate: 'SELECT ___1___ FROM Prof;',
+    },
+    {
+      promptFr: 'Écrivez une jointure interne entre Cours et Note.',
+      codeTemplate: 'SELECT * FROM Cours ___1___ Note ON Cours.id = Note.cours_id;',
+    },
+    {
+      promptFr: 'Autre formulation sur la jointure Cours/Note.',
+      codeTemplate: 'SELECT * FROM Cours ___1___ Note ON Cours.id = Note.cours_id;',
+    },
+    {
+      promptFr: 'Déclencheur BEFORE INSERT sur Note.',
+      codeTemplate: 'CREATE ___1___ trg_note BEFORE INSERT ON Note;',
+    },
+  ];
+
+  const deduped = dedupeGeneratedChallenges(candidates, [
+    'Déclencheur BEFORE INSERT sur Note.',
+  ]);
+  assert.equal(deduped.length, 2);
+  assert.equal(deduped[0].codeTemplate, 'SELECT ___1___ FROM Etudiant;');
+  assert.equal(
+    deduped[1].codeTemplate,
+    'SELECT * FROM Cours ___1___ Note ON Cours.id = Note.cours_id;'
+  );
+});
+
+
+test('resolveSelectedMaterials handles single, multiple, empty fallback, and all selections', () => {
+  const td1 = sampleMaterials[0];
+  const cours1 = sampleMaterials[1];
+  const files = [td1, cours1];
+
+  assert.deepEqual(
+    resolveSelectedMaterials(files, ['m1']).map((f) => f.id),
+    ['m1']
+  );
+  assert.deepEqual(
+    resolveSelectedMaterials(files, ['m1', 'm2']).map((f) => f.id),
+    ['m1', 'm2']
+  );
+  assert.deepEqual(
+    resolveSelectedMaterials(files, [], true).map((f) => f.id),
+    ['m1', 'm2']
+  );
+  assert.deepEqual(resolveSelectedMaterials(files, [], false), []);
+});
+
+test('filterChallengesBySelectedMaterials filters by sourceMaterialIds and falls back to sourceTdTitle', () => {
+  const td1: CohortMaterial = { ...sampleMaterials[0], id: 'td1', title: 'TD 01 : SQL Joins' };
+  const td2: CohortMaterial = { ...sampleMaterials[0], id: 'td2', title: 'TD 02 : Triggers' };
+  const baseChallenge: Omit<CodeChallenge, 'id' | 'sourceTdTitle' | 'sourceMaterialIds'> = {
+    kind: 'fill_blanks',
+    moduleId: 'sql',
+    languageLabel: 'sql',
+    promptAr: 'أكمل',
+    promptFr: 'Complétez',
+    codeTemplate: 'SELECT ___1___ FROM R',
+    correctTokens: ['*'],
+    wordBank: ['*', 'id', 'name'],
+    explanationAr: 'شرح',
+    explanationFr: 'Explication',
+  };
+
+  const c1: CodeChallenge = {
+    ...baseChallenge,
+    id: 'c1',
+    sourceTdTitle: 'TD 01 : SQL Joins',
+    sourceMaterialIds: ['td1'],
+  };
+  const c2: CodeChallenge = {
+    ...baseChallenge,
+    id: 'c2',
+    sourceTdTitle: 'TD 02 : Triggers',
+    sourceMaterialIds: ['td2'],
+  };
+  const legacyC1: CodeChallenge = {
+    ...baseChallenge,
+    id: 'c3',
+    sourceTdTitle: 'TD 01 : SQL Joins',
+  };
+
+  assert.deepEqual(
+    filterChallengesBySelectedMaterials([c1, c2, legacyC1], [td1]).map((c) => c.id),
+    ['c1', 'c3']
+  );
+  assert.deepEqual(
+    filterChallengesBySelectedMaterials([c1, c2, legacyC1], [td2]).map((c) => c.id),
+    ['c2']
+  );
+  assert.deepEqual(
+    filterChallengesBySelectedMaterials([c1, c2, legacyC1], [td1, td2]).map((c) => c.id),
+    ['c1', 'c2', 'c3']
+  );
+});
+
+test('SM-2 spaced repetition computes intervals for hard, medium, easy and orders due cards first', () => {
+  const now = 1_700_000_000_000;
+  const hardRec = computeNextCardSchedule('c1', 'hard', undefined, now);
+  assert.equal(hardRec.intervalDays, 0);
+  assert.equal(hardRec.repetitions, 0);
+  assert.equal(hardRec.mistakeCount, 1);
+
+  const med1 = computeNextCardSchedule('c2', 'medium', undefined, now);
+  assert.equal(med1.intervalDays, 1);
+  const med2 = computeNextCardSchedule('c2', 'medium', med1, now + 86_400_000);
+  assert.equal(med2.intervalDays, 3);
+
+  const easy1 = computeNextCardSchedule('c3', 'easy', undefined, now);
+  assert.equal(easy1.intervalDays, 4);
+  const easy2 = computeNextCardSchedule('c3', 'easy', easy1, now + 4 * 86_400_000);
+  assert.equal(easy2.intervalDays, 7);
+
+  const cards = [
+    { id: 'c3', frontFr: 'Easy', backAr: 'سهل', backFr: 'Facile', sourceRef: 'Cours' },
+    { id: 'c2', frontFr: 'Med', backAr: 'متوسط', backFr: 'Moyen', sourceRef: 'Cours' },
+    { id: 'c1', frontFr: 'Hard', backAr: 'صعب', backFr: 'Difficile', sourceRef: 'TD' },
+    { id: 'c4', frontFr: 'New', backAr: 'جديد', backFr: 'Nouveau', sourceRef: 'TD' },
+  ];
+  const map = { c1: hardRec, c2: med2, c3: easy2 };
+  const ordered = orderFlashcardsForReview(cards, map, now + 60_000);
+  assert.equal(ordered[0].id, 'c1');
+  assert.equal(ordered[1].id, 'c4');
+  assert.equal(countDueFlashcards(cards, map, now + 60_000), 2);
+});
+
+test('recordChallengeAttempt and computeModuleReadiness detect untested files and weak topics accurately', () => {
+  const challenge1: CodeChallenge = {
+    id: 'ch1',
+    kind: 'fill_blanks',
+    moduleId: 'python',
+    sourceTdTitle: 'TD 03 : Récursivité',
+    sourceMaterialIds: ['m1'],
+    topicTag: 'Récursivité',
+    languageLabel: 'python',
+    promptAr: 'أكمل',
+    promptFr: 'Complétez',
+    codeTemplate: 'return ___1___',
+    correctTokens: ['0'],
+    wordBank: ['0', '1'],
+    explanationAr: 'شرح',
+    explanationFr: 'Explication',
+  };
+
+  let telemetry = recordChallengeAttempt(undefined, challenge1, false, 1000);
+  assert.deepEqual(telemetry.testedMaterialIds, ['m1']);
+  assert.deepEqual(telemetry.mistakeChallengeIds, ['ch1']);
+  assert.equal(telemetry.topicMistakes['Récursivité'], 1);
+
+  telemetry = recordChallengeAttempt(telemetry, challenge1, true, 2000);
+  assert.deepEqual(telemetry.mistakeChallengeIds, []);
+  assert.equal(telemetry.topicMistakes['Récursivité'], 1);
+
+  const readiness = computeModuleReadiness({
+    moduleId: 'python',
+    materials: sampleMaterials,
+    challenges: [challenge1],
+    cards: [
+      { id: 'f1', frontFr: 'Q1', backAr: 'ج1', backFr: 'R1', sourceRef: 'Cours 01' },
+    ],
+    notes: [],
+    progress: { masteredCardIds: ['f1'], solvedChallengeIds: ['ch1'] },
+    telemetry,
+  });
+
+  assert.equal(readiness.testedMaterialsCount, 1);
+  assert.equal(readiness.untestedMaterials.length, 1);
+  assert.equal(readiness.untestedMaterials[0].id, 'm2');
+  assert.equal(readiness.weakTopics[0].topic, 'Récursivité');
+  assert.ok(readiness.scorePct >= 60 && readiness.scorePct <= 85);
+});
+
+test('buildModuleCheatSheetData prioritizes hard cards and mistake challenges first', () => {
+  const cards = [
+    { id: 'f_easy', frontFr: 'Easy', backAr: 'سهل', backFr: 'Facile', sourceRef: 'Cours' },
+    { id: 'f_hard', frontFr: 'Hard', backAr: 'صعب', backFr: 'Difficile', sourceRef: 'TD' },
+  ];
+  const scheduleMap = {
+    f_easy: computeNextCardSchedule('f_easy', 'easy'),
+    f_hard: computeNextCardSchedule('f_hard', 'hard'),
+  };
+  const chOk: CodeChallenge = {
+    id: 'ok',
+    kind: 'fill_blanks',
+    moduleId: 'python',
+    sourceTdTitle: 'TD 01',
+    languageLabel: 'python',
+    promptAr: 'س',
+    promptFr: 'Q',
+    codeTemplate: 'x = ___1___',
+    correctTokens: ['1'],
+    wordBank: ['1'],
+    explanationAr: 'ش',
+    explanationFr: 'E',
+  };
+  const chErr: CodeChallenge = { ...chOk, id: 'err' };
+  const sheet = buildModuleCheatSheetData({
+    moduleId: 'python',
+    notes: [],
+    cards,
+    challenges: [chOk, chErr],
+    mindMap: null,
+    scheduleMap,
+    telemetry: {
+      testedMaterialIds: [],
+      attemptedChallengeIds: ['err'],
+      mistakeChallengeIds: ['err'],
+      topicMistakes: {},
+    },
+  });
+
+  assert.equal(sheet.priorityCards[0].card.id, 'f_hard');
+  assert.equal(sheet.priorityCards[0].difficulty, 'hard');
+  assert.equal(sheet.keyChallenges[0].challenge.id, 'err');
+  assert.equal(sheet.keyChallenges[0].isMistake, true);
+});
+
+
 
 
 

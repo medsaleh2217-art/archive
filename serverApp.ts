@@ -8,6 +8,8 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { extractText } from 'unpdf';
 import {
   buildMistralCandidateModels,
+  clampQuestionCount,
+  dedupeGeneratedChallenges,
   detectImageMimeFromBytes,
   detectImageMimeFromFileName,
   extractCleanAiErrorMessage,
@@ -549,7 +551,7 @@ export function createApiApp(): express.Express {
     let inlinePdfCount = 0;
     let inlineImageCount = 0;
 
-    for (const mat of materials.slice(0, 8)) {
+    for (const mat of materials.slice(0, 20)) {
       if (!mat || typeof mat !== 'object') continue;
       const title = typeof mat.title === 'string' && mat.title.trim() ? mat.title.trim() : 'Document';
       const category = typeof mat.category === 'string' ? mat.category.toUpperCase() : 'DOC';
@@ -571,7 +573,7 @@ export function createApiApp(): express.Express {
         if (
           pdfBuffer &&
           pdfBuffer.length > 0 &&
-          inlinePdfCount < 2 &&
+          inlinePdfCount < 3 &&
           totalBinaryBytes + pdfBuffer.length <= 3_500_000
         ) {
           inlinePdfCount += 1;
@@ -584,7 +586,7 @@ export function createApiApp(): express.Express {
             },
           });
         } else if (safeContent) {
-          const remaining = Math.max(0, 24000 - totalTextChars);
+          const remaining = Math.max(0, 30000 - totalTextChars);
           if (remaining > 0) {
             const slice = safeContent.slice(0, remaining);
             totalTextChars += slice.length;
@@ -606,7 +608,7 @@ export function createApiApp(): express.Express {
         if (
           imageData &&
           imageData.buffer.length > 0 &&
-          inlineImageCount < 4 &&
+          inlineImageCount < 6 &&
           totalBinaryBytes + imageData.buffer.length <= 3_500_000
         ) {
           inlineImageCount += 1;
@@ -619,7 +621,7 @@ export function createApiApp(): express.Express {
             },
           });
         } else if (safeContent) {
-          const remaining = Math.max(0, 24000 - totalTextChars);
+          const remaining = Math.max(0, 30000 - totalTextChars);
           if (remaining > 0) {
             const slice = safeContent.slice(0, remaining);
             totalTextChars += slice.length;
@@ -633,7 +635,7 @@ export function createApiApp(): express.Express {
       }
 
       if (safeContent) {
-        const remaining = Math.max(0, 24000 - totalTextChars);
+        const remaining = Math.max(0, 30000 - totalTextChars);
         if (remaining > 0) {
           const slice = safeContent.slice(0, remaining);
           totalTextChars += slice.length;
@@ -785,6 +787,9 @@ CRITICAL LANGUAGE RULES:
       });
 
       const parsed = JSON.parse((response.text ?? '{}').trim());
+      const sourceMaterialIds = materialList
+        .map((m) => (typeof m.id === 'string' ? m.id.trim() : ''))
+        .filter((id) => id.length > 0);
       res.json({
         mindMap: {
           moduleId,
@@ -792,6 +797,7 @@ CRITICAL LANGUAGE RULES:
           generatedByAi: true,
           sourceKind: resolvedKind,
           sourceTitles,
+          sourceMaterialIds,
         },
       });
     } catch (error) {
@@ -804,7 +810,7 @@ CRITICAL LANGUAGE RULES:
   // AI Route 2: Flashcards grounded strictly in uploaded module materials
   app.post('/api/ai/flashcards', async (req, res) => {
     try {
-      const { moduleTitleFr, materials } = req.body ?? {};
+      const { moduleTitleFr, materials, count, existingFronts } = req.body ?? {};
       const materialList: AiMaterialPayload[] = Array.isArray(materials) ? materials : [];
       if (!moduleTitleFr || materialList.length === 0) {
         res.status(400).json({
@@ -813,11 +819,23 @@ CRITICAL LANGUAGE RULES:
         return;
       }
 
+      const requestedCount = clampQuestionCount(count, 1, 20, 6);
+      const avoidFronts = Array.isArray(existingFronts)
+        ? existingFronts
+            .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+            .slice(0, 20)
+        : [];
+
       const { parts, usableCount } = buildGeminiMaterialParts(materialList);
       if (usableCount === 0) {
         res.status(400).json({ error: 'Could not read content from the uploaded files.' });
         return;
       }
+
+      const avoidBlock =
+        avoidFronts.length > 0
+          ? `\nDo NOT repeat or rephrase these already covered questions:\n- ${avoidFronts.join('\n- ')}`
+          : '';
 
       const ai = getAiClient();
       const response = await generateContentWithFallback(ai, {
@@ -825,14 +843,17 @@ CRITICAL LANGUAGE RULES:
           parts: [
             ...parts,
             {
-              text: `Generate 6 high-value study flashcards for the French university module "${moduleTitleFr}".
-Base EVERY question and answer strictly on facts, definitions, formulas, or code found inside the attached document(s). Do NOT invent outside material.
-Rules:
+              text: `Generate EXACTLY ${requestedCount} diverse, high-value study flashcards for the French university module "${moduleTitleFr}".
+Base EVERY question and answer strictly on facts, definitions, formulas, exercises, or code found inside the attached document(s). Do NOT invent outside material.
+Coverage & Diversity Rules:
+- Scan EVERY attached document from start to finish and extract distinct ideas across ALL sections and exercises.
+- Spread the ${requestedCount} cards across DIFFERENT concepts, exercises, and documents—NEVER generate two cards that test the exact same idea with slightly reworded phrasing.${avoidBlock}
+Field Rules:
 - frontFr: concise conceptual or code question in French.
 - backAr: clear, accurate explanation in Arabic (keeping French CS terms).
 - backFr: clear, accurate explanation in French.
 - codeSnippet: optional short relevant code line from the document (empty string if not applicable).
-- sourceRef: exact source document title.`,
+- sourceRef: exact source document title and section/exercise if known.`,
             },
           ],
         },
@@ -864,7 +885,8 @@ Rules:
       });
 
       const parsed = JSON.parse((response.text ?? '{"cards":[]}').trim());
-      res.json({ cards: parsed.cards ?? [] });
+      const cards = Array.isArray(parsed.cards) ? parsed.cards.slice(0, requestedCount) : [];
+      res.json({ cards });
     } catch (error) {
       console.error('AI Flashcards error:', error);
       const formatted = formatAiErrorResponse(error, 'Failed to generate flashcards.');
@@ -875,7 +897,15 @@ Rules:
   // AI Route 3: "اختبرني / Testez-moi" Code Challenges deduced strictly from uploaded TD files
   app.post('/api/ai/challenges', async (req, res) => {
     try {
-      const { moduleId, moduleTitleFr, programmingLang, materials, mode } = req.body ?? {};
+      const {
+        moduleId,
+        moduleTitleFr,
+        programmingLang,
+        materials,
+        mode,
+        count,
+        existingPrompts,
+      } = req.body ?? {};
       const materialList: AiMaterialPayload[] = Array.isArray(materials) ? materials : [];
       if (!moduleId || !moduleTitleFr || materialList.length === 0) {
         res.status(400).json({
@@ -883,6 +913,13 @@ Rules:
         });
         return;
       }
+
+      const requestedCount = clampQuestionCount(count, 1, 12, 1);
+      const avoidPrompts = Array.isArray(existingPrompts)
+        ? existingPrompts
+            .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+            .slice(0, 18)
+        : [];
 
       const { parts, usableCount } = buildGeminiMaterialParts(materialList);
       if (usableCount === 0) {
@@ -893,23 +930,44 @@ Rules:
       const targetMode = mode === 'bug_fix' ? 'bug_fix' : 'fill_blanks';
       const ai = getAiClient();
 
+      const avoidBlock =
+        avoidPrompts.length > 0
+          ? `\n- ALREADY COVERED IDEAS (DO NOT repeat, reuse, or slightly rephrase any of these):\n  * ${avoidPrompts.join('\n  * ')}`
+          : '';
+
+      const diversityRules = `CRITICAL SEARCH & DIVERSITY MANDATE:
+1. First, read and inventory EVERY SINGLE EXERCISE, problem, question, and distinct technical idea across ALL pages of ALL attached TD document(s) (do NOT stop at Exercise 1).
+2. Generate EXACTLY ${requestedCount} distinct challenges covering ALL major ideas/exercises across the selected TD(s) as evenly as possible.
+3. STRICT ANTI-REPETITION RULE: NEVER take one single idea/exercise and just rephrase the prompt or swap trivial literals to make multiple questions. Every single item in the array MUST target a genuinely DIFFERENT exercise, sub-problem, query pattern, algorithm, or concept from the TD(s).
+4. Set "topicTag" on each item to identify the exact exercise and concept it covers (e.g. "Exercice 1 : Récursivité", "Exercice 2 : Jointures SQL", "Exercice 3 : Déclencheurs") so each item clearly handles a different idea from the TD.${avoidBlock}`;
+
       const promptInstructions =
         targetMode === 'bug_fix'
-          ? `Deduce ONE "fix the bug" slot-completion challenge that STRICTLY mirrors the exact exercises, solution methods, variable/function names, and syntax present in the attached TD document(s). Do NOT invent unrelated techniques not taught in these TDs:
-- Provide buggyCode: a short broken snippet (3-8 lines in ${programmingLang}) containing a realistic mistake in the exact TD method.
-- Provide codeTemplate: the same snippet where the buggy part(s) are replaced by 1 to 3 placeholders formatted literally as ___1___, ___2___ (and optionally ___3___).
-- Provide correctTokens: exact array of tokens that fix the bug when placed in ___1___, ___2___, ...
-- Provide wordBank: shuffled array containing all correctTokens PLUS 2 plausible distractor tokens.
-- Provide promptFr: concise question in natural academic French matching the TD terminology (1-2 sentences, shown by default).
-- Provide promptAr: clear, faithful Arabic translation and explanation of promptFr (keeping technical keywords in English/French).
-- Provide explanationFr (clear French explanation referencing the TD method) and explanationAr (clear Arabic translation/explanation for the student).`
-          : `Deduce ONE "complete the exercise/program" slot-completion challenge that STRICTLY mirrors the exact exercises, solution methods, formulas, variable/function names, and syntax present in the attached TD document(s). Do NOT invent unrelated approaches:
-- Provide codeTemplate: a short snippet (1-8 lines in ${programmingLang}) taken directly from or faithfully adapting a TD exercise, containing 1 to 3 placeholders formatted literally as ___1___, ___2___ (and optionally ___3___).
-- Provide correctTokens: exact array of tokens matching the placeholders in order.
-- Provide wordBank: shuffled array containing all correctTokens PLUS 2 plausible distractor tokens.
-- Provide promptFr: concise question in natural academic French matching the TD terminology (1-2 sentences, shown by default).
-- Provide promptAr: clear, faithful Arabic translation and explanation of promptFr (keeping technical keywords in English/French).
-- Provide explanationFr (clear French explanation referencing the TD method) and explanationAr (clear Arabic translation/explanation for the student).`;
+          ? `Create ${requestedCount} distinct "fix the bug" slot-completion challenges that STRICTLY mirror the exact exercises, solution methods, variable/function names, and syntax present across the attached TD document(s). Do NOT invent unrelated techniques not taught in these TDs:
+${diversityRules}
+Per-challenge rules:
+- sourceTdTitle: exact title of the TD file containing this exercise.
+- topicTag: short exercise + concept label (e.g. "Ex. 2 — INNER JOIN").
+- languageLabel: "${programmingLang}".
+- buggyCode: a short broken snippet (3-8 lines in ${programmingLang}) containing a realistic mistake in that exact TD exercise's method.
+- codeTemplate: the same snippet where the buggy part(s) are replaced by 1 to 3 placeholders formatted literally as ___1___, ___2___ (and optionally ___3___).
+- correctTokens: exact array of tokens that fix the bug when placed in ___1___, ___2___, ...
+- wordBank: shuffled array containing all correctTokens PLUS 2 plausible distractor tokens.
+- promptFr: concise question in natural academic French matching the TD terminology (1-2 sentences, shown by default).
+- promptAr: clear, faithful Arabic translation and explanation of promptFr (keeping technical keywords in English/French).
+- explanationFr (clear French explanation referencing the TD exercise/method) and explanationAr (clear Arabic translation/explanation for the student).`
+          : `Create ${requestedCount} distinct "complete the exercise/program" slot-completion challenges that STRICTLY mirror the exact exercises, solution methods, formulas, variable/function names, and syntax present across the attached TD document(s). Do NOT invent unrelated approaches:
+${diversityRules}
+Per-challenge rules:
+- sourceTdTitle: exact title of the TD file containing this exercise.
+- topicTag: short exercise + concept label (e.g. "Ex. 3 — Agrégation GROUP BY").
+- languageLabel: "${programmingLang}".
+- codeTemplate: a short snippet (1-8 lines in ${programmingLang}) taken directly from or faithfully adapting that TD exercise, containing 1 to 3 placeholders formatted literally as ___1___, ___2___ (and optionally ___3___).
+- correctTokens: exact array of tokens matching the placeholders in order.
+- wordBank: shuffled array containing all correctTokens PLUS 2 plausible distractor tokens.
+- promptFr: concise question in natural academic French matching the TD terminology (1-2 sentences, shown by default).
+- promptAr: clear, faithful Arabic translation and explanation of promptFr (keeping technical keywords in English/French).
+- explanationFr (clear French explanation referencing the TD exercise/method) and explanationAr (clear Arabic translation/explanation for the student).`;
 
       const response = await generateContentWithFallback(ai, {
         contents: {
@@ -927,41 +985,91 @@ ${promptInstructions}`,
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              sourceTdTitle: { type: Type.STRING },
-              languageLabel: { type: Type.STRING },
-              promptAr: { type: Type.STRING },
-              promptFr: { type: Type.STRING },
-              buggyCode: { type: Type.STRING },
-              codeTemplate: { type: Type.STRING },
-              correctTokens: { type: Type.ARRAY, items: { type: Type.STRING } },
-              wordBank: { type: Type.ARRAY, items: { type: Type.STRING } },
-              explanationAr: { type: Type.STRING },
-              explanationFr: { type: Type.STRING },
+              challenges: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    sourceTdTitle: { type: Type.STRING },
+                    topicTag: { type: Type.STRING },
+                    languageLabel: { type: Type.STRING },
+                    promptAr: { type: Type.STRING },
+                    promptFr: { type: Type.STRING },
+                    buggyCode: { type: Type.STRING },
+                    codeTemplate: { type: Type.STRING },
+                    correctTokens: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    wordBank: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    explanationAr: { type: Type.STRING },
+                    explanationFr: { type: Type.STRING },
+                  },
+                  required: [
+                    'sourceTdTitle',
+                    'topicTag',
+                    'languageLabel',
+                    'promptAr',
+                    'promptFr',
+                    'codeTemplate',
+                    'correctTokens',
+                    'wordBank',
+                    'explanationAr',
+                    'explanationFr',
+                  ],
+                },
+              },
             },
-            required: [
-              'sourceTdTitle',
-              'languageLabel',
-              'promptAr',
-              'promptFr',
-              'codeTemplate',
-              'correctTokens',
-              'wordBank',
-              'explanationAr',
-              'explanationFr',
-            ],
+            required: ['challenges'],
           },
         },
       });
 
-      const parsed = JSON.parse((response.text ?? '{}').trim());
+      const parsed = JSON.parse((response.text ?? '{"challenges":[]}').trim()) as {
+        challenges?: Array<Record<string, any>>;
+      };
+      const rawList = Array.isArray(parsed.challenges) ? parsed.challenges : [];
+      const deduped = dedupeGeneratedChallenges(
+        rawList.map((item) => ({
+          sourceTdTitle: typeof item.sourceTdTitle === 'string' ? item.sourceTdTitle : 'TD',
+          topicTag: typeof item.topicTag === 'string' ? item.topicTag : undefined,
+          languageLabel:
+            typeof item.languageLabel === 'string' && item.languageLabel.trim()
+              ? item.languageLabel
+              : String(programmingLang || 'code'),
+          promptAr: typeof item.promptAr === 'string' ? item.promptAr : '',
+          promptFr: typeof item.promptFr === 'string' ? item.promptFr : '',
+          buggyCode:
+            targetMode === 'bug_fix' && typeof item.buggyCode === 'string'
+              ? item.buggyCode
+              : undefined,
+          codeTemplate: typeof item.codeTemplate === 'string' ? item.codeTemplate : '',
+          correctTokens: Array.isArray(item.correctTokens)
+            ? item.correctTokens.map((t) => String(t))
+            : [],
+          wordBank: Array.isArray(item.wordBank) ? item.wordBank.map((t) => String(t)) : [],
+          explanationAr: typeof item.explanationAr === 'string' ? item.explanationAr : '',
+          explanationFr: typeof item.explanationFr === 'string' ? item.explanationFr : '',
+        })),
+        avoidPrompts
+      );
+
+      const baseTs = Date.now();
+      const validChallenges = deduped
+        .filter((c) => c.correctTokens.length > 0 && c.wordBank.length > 0)
+        .slice(0, requestedCount)
+        .map((item, idx) => ({
+          id: `ai-${targetMode}-${baseTs}-${idx}`,
+          kind: targetMode as 'fill_blanks' | 'bug_fix',
+          moduleId: String(moduleId),
+          ...item,
+        }));
+
+      if (validChallenges.length === 0) {
+        res.status(502).json({ error: 'Could not extract valid distinct TD challenges.' });
+        return;
+      }
+
       res.json({
-        challenge: {
-          id: `ai-${targetMode}-${Date.now()}`,
-          kind: targetMode,
-          moduleId,
-          ...parsed,
-          buggyCode: targetMode === 'bug_fix' ? parsed.buggyCode : undefined,
-        },
+        challenges: validChallenges,
+        challenge: validChallenges[0],
       });
     } catch (error) {
       console.error('AI Challenge error:', error);
@@ -1529,6 +1637,10 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
           : {}),
       }));
 
+      const sourceMaterialIds = materialList
+        .map((m) => (typeof m.id === 'string' ? m.id.trim() : ''))
+        .filter((id) => id.length > 0);
+
       res.json({
         episode: {
           id: `pod_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`,
@@ -1541,6 +1653,7 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
           overviewFr: String(parsed?.overviewFr || ''),
           overviewAr: String(parsed?.overviewAr || ''),
           sourceTitles,
+          sourceMaterialIds,
           turns: sanitizedTurns,
           keyTakeawaysFr: Array.isArray(parsed?.keyTakeawaysFr) ? parsed.keyTakeawaysFr : [],
           keyTakeawaysAr: Array.isArray(parsed?.keyTakeawaysAr) ? parsed.keyTakeawaysAr : [],
@@ -1713,6 +1826,92 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
     } catch (error) {
       console.error('AI Podcast Audio error:', error);
       const formatted = formatAiErrorResponse(error, 'Failed to synthesize podcast audio.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // AI Route 8: Interactive Quick Question inside an active Podcast episode
+  app.post('/api/ai/podcast-ask', async (req, res) => {
+    try {
+      const { moduleTitleFr, episode, materials, question, spokenLang } = req.body ?? {};
+      const cleanQuestion = typeof question === 'string' ? question.trim() : '';
+      if (!moduleTitleFr || !cleanQuestion) {
+        res.status(400).json({ error: 'A question and module title are required.' });
+        return;
+      }
+
+      const materialList: AiMaterialPayload[] = Array.isArray(materials) ? materials : [];
+      const { parts } = buildGeminiMaterialParts(materialList);
+
+      const episodeTranscript = Array.isArray(episode?.turns)
+        ? episode.turns
+            .slice(0, 10)
+            .map(
+              (turn: any, idx: number) =>
+                `Turn ${idx + 1} (${turn?.speaker === 'Etudiant' ? 'Etudiant' : 'Prof'}): ${
+                  turn?.chapterTitleFr || ''
+                }\nFR: ${turn?.textFr || ''}\nAR: ${turn?.textAr || ''}`
+            )
+            .join('\n\n')
+        : '';
+
+      const ai = getAiClient();
+      const targetLangHint =
+        spokenLang === 'ar'
+          ? 'The student is currently listening in Arabic, so make answerAr rich, clear, and conversational while keeping French CS terms; also provide concise answerFr.'
+          : 'The student is currently listening in French, so make answerFr rich, clear, and pedagogical; also provide accurate answerAr.';
+
+      const response = await generateContentWithFallback(ai, {
+        contents: {
+          parts: [
+            ...parts,
+            {
+              text: `You are the university professor answering a student's quick follow-up question right inside the podcast episode for module "${moduleTitleFr}".
+Active Episode Title: ${episode?.titleFr || moduleTitleFr}
+Active Episode Transcript Context:
+${episodeTranscript.slice(0, 5000)}
+
+Student Question: "${cleanQuestion}"
+
+Rules:
+- Base your answer strictly on the podcast context and attached module documents.
+- Be direct, clear, and pedagogical (3-6 sentences), giving a concrete example if helpful.
+- ${targetLangHint}
+- Return codeOrFormula only if a code snippet or formula genuinely clarifies the answer (otherwise empty string).`,
+            },
+          ],
+        },
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              answerAr: { type: Type.STRING },
+              answerFr: { type: Type.STRING },
+              codeOrFormula: { type: Type.STRING },
+            },
+            required: ['answerAr', 'answerFr'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      res.json({
+        answer: {
+          id: `qa_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`,
+          question: cleanQuestion,
+          answerAr: String(parsed?.answerAr || parsed?.answerFr || ''),
+          answerFr: String(parsed?.answerFr || parsed?.answerAr || ''),
+          ...(typeof parsed?.codeOrFormula === 'string' && parsed.codeOrFormula.trim()
+            ? { codeOrFormula: parsed.codeOrFormula.trim() }
+            : {}),
+          createdAtMs: Date.now(),
+        },
+      });
+    } catch (error) {
+      console.error('AI Podcast Ask error:', error);
+      const formatted = formatAiErrorResponse(error, 'Failed to answer podcast question.');
       res.status(formatted.status).json({ error: formatted.message });
     }
   });

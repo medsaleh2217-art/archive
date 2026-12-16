@@ -98,6 +98,7 @@ export interface MindMapData {
   generatedByAi?: boolean;
   sourceKind?: 'cours' | 'td';
   sourceTitles?: string[];
+  sourceMaterialIds?: string[];
 }
 
 export interface FlashcardItem {
@@ -114,6 +115,8 @@ export interface CodeChallenge {
   kind: 'fill_blanks' | 'bug_fix';
   moduleId: string;
   sourceTdTitle: string;
+  sourceMaterialIds?: string[];
+  topicTag?: string;
   languageLabel: string;
   promptAr: string;
   promptFr: string;
@@ -193,6 +196,7 @@ export interface PodcastEpisode {
   overviewFr: string;
   overviewAr: string;
   sourceTitles: string[];
+  sourceMaterialIds?: string[];
   turns: PodcastTurn[];
   keyTakeawaysFr: string[];
   keyTakeawaysAr: string[];
@@ -202,3 +206,59 @@ export interface PodcastEpisode {
   audioModels?: Partial<Record<PodcastLang, string>>;
   createdAtMs: number;
 }
+
+export interface PodcastQaItem {
+  id: string;
+  question: string;
+  answerAr: string;
+  answerFr: string;
+  codeOrFormula?: string;
+  createdAtMs: number;
+}
+
+export type FlashcardDifficulty = 'hard' | 'medium' | 'easy';
+
+export interface FlashcardScheduleRecord {
+  cardId: string;
+  rating: FlashcardDifficulty;
+  intervalDays: number;
+  easeFactor: number;
+  repetitions: number;
+  mistakeCount: number;
+  lastReviewedMs: number;
+  dueAtMs: number;
+}
+
+export interface ModuleReadinessTelemetry {
+  testedMaterialIds: string[];
+  attemptedChallengeIds: string[];
+  mistakeChallengeIds: string[];
+  topicMistakes: Record<string, number>;
+  lastPracticedMs?: number;
+}
+
+export interface ModuleReadinessSummary {
+  moduleId: string;
+  scorePct: number;
+  totalMaterials: number;
+  testedMaterialsCount: number;
+  untestedMaterials: CohortMaterial[];
+  totalChallenges: number;
+  solvedChallengesCount: number;
+  mistakeChallengesCount: number;
+  totalCards: number;
+  masteredCardsCount: number;
+  dueCardsCount: number;
+  hardCardsCount: number;
+  notesCount: number;
+  weakTopics: Array<{ topic: string; count: number }>;
+}
+
+export interface ModuleCheatSheetData {
+  moduleId: string;
+  notes: StudyNoteItem[];
+  priorityCards: Array<{ card: FlashcardItem; difficulty?: FlashcardDifficulty }>;
+  keyChallenges: Array<{ challenge: CodeChallenge; isMistake: boolean }>;
+  mindMap: MindMapData | null;
+}
+

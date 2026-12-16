@@ -56,7 +56,7 @@
         "title": {
           "type": "string",
           "description": "French academic title of the document.",
-          "minLength": 2,
+          "minLength": 1,
           "maxLength": 160
         },
         "category": {
@@ -67,7 +67,7 @@
         "cohortYear": {
           "type": "string",
           "description": "Cohort year label such as 2025-2026.",
-          "minLength": 4,
+          "minLength": 1,
           "maxLength": 32
         },
         "fileType": {
@@ -78,7 +78,7 @@
         "fileName": {
           "type": "string",
           "description": "Downloadable filename.",
-          "minLength": 3,
+          "minLength": 1,
           "maxLength": 140
         },
         "content": {

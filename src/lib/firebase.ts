@@ -426,15 +426,20 @@ export async function saveMaterialToFirestore(
     : undefined;
 
   try {
+    const safeTitle = (material.title.trim() || material.fileName.trim() || 'Document').slice(0, 160);
+    const safeCohortYear = (material.cohortYear.trim() || '2025-2026').slice(0, 32);
+    const safeFileName = (material.fileName.trim() || 'document.md').slice(0, 140);
+    const safeSummary = (material.summaryFr.trim() || safeTitle || safeFileName).slice(0, 600);
+
     const payload: Record<string, unknown> = {
       moduleId: material.moduleId.slice(0, 64),
-      title: material.title.slice(0, 160),
+      title: safeTitle,
       category: material.category,
-      cohortYear: material.cohortYear.slice(0, 32),
+      cohortYear: safeCohortYear,
       fileType: material.fileType,
-      fileName: material.fileName.slice(0, 140),
+      fileName: safeFileName,
       content: isBinaryMaterial ? '' : material.content.slice(0, 80000),
-      summaryFr: material.summaryFr.slice(0, 600),
+      summaryFr: safeSummary,
       ownerId: user.uid,
       ownerName: (user.displayName || user.email?.split('@')[0] || material.ownerName || 'Étudiant').slice(0, 100),
       visibility: material.visibility || 'cohort',
@@ -545,15 +550,20 @@ export async function updateMaterialInFirestore(
     : updated.pdfChunkCount ?? 0;
 
   try {
+    const safeTitle = (updated.title.trim() || updated.fileName.trim() || 'Document').slice(0, 160);
+    const safeCohortYear = (updated.cohortYear.trim() || '2025-2026').slice(0, 32);
+    const safeFileName = (updated.fileName.trim() || 'document.md').slice(0, 140);
+    const safeSummary = (updated.summaryFr.trim() || safeTitle || safeFileName).slice(0, 600);
+
     const patch: Record<string, unknown> = {
       moduleId: updated.moduleId.slice(0, 64),
-      title: updated.title.slice(0, 160),
+      title: safeTitle,
       category: updated.category,
-      cohortYear: updated.cohortYear.slice(0, 32),
+      cohortYear: safeCohortYear,
       fileType: updated.fileType,
-      fileName: updated.fileName.slice(0, 140),
+      fileName: safeFileName,
       content: isBinaryMaterial ? '' : updated.content.slice(0, 80000),
-      summaryFr: updated.summaryFr.slice(0, 600),
+      summaryFr: safeSummary,
       visibility: updated.visibility || 'cohort',
       status: targetStatus,
       updatedAt: serverTimestamp(),

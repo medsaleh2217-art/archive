@@ -1,30 +1,50 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   FilePlus2,
+  FolderOpen,
   Layers,
   RefreshCw,
   RotateCcw,
   RotateCw,
+  Zap,
 } from 'lucide-react';
-import type { CohortMaterial, FlashcardItem, UiLang } from '../types';
+import type {
+  CohortMaterial,
+  FlashcardDifficulty,
+  FlashcardItem,
+  FlashcardScheduleRecord,
+  UiLang,
+} from '../types';
 import type { UiDictionary } from '../utils/i18n';
+import {
+  countDueFlashcards,
+  isCardDue,
+  orderFlashcardsForReview,
+  resolveSelectedMaterials,
+  toggleIdInList,
+} from '../utils/studyLogic';
+import { SourceMaterialSelector } from './SourceMaterialSelector';
 
 interface FlashcardsViewProps {
   cards: FlashcardItem[];
   sourceFiles: CohortMaterial[];
   subjectTitleFr: string;
   masteredCardIds: string[];
+  scheduleMap?: Record<string, FlashcardScheduleRecord>;
   uiLang: UiLang;
   dict: UiDictionary;
   isGenerating: boolean;
   aiError: string | null;
   onToggleMastered: (cardId: string) => void;
-  onGenerateAi: () => void;
+  onRateCard?: (cardId: string, rating: FlashcardDifficulty) => void;
+  onGenerateAi: (selectedFiles: CohortMaterial[], count: number) => void;
   onOpenUpload: () => void;
   onBackToSubject: () => void;
 }
@@ -34,36 +54,139 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
   sourceFiles,
   subjectTitleFr,
   masteredCardIds,
+  scheduleMap = {},
   uiLang,
   dict,
   isGenerating,
   aiError,
   onToggleMastered,
+  onRateCard,
   onGenerateAi,
   onOpenUpload,
   onBackToSubject,
 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
+  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
+  const [cardCount, setCardCount] = useState<number>(6);
+  const [hasConfirmedSelection, setHasConfirmedSelection] = useState(false);
+  const [awaitingFreshDeck, setAwaitingFreshDeck] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState<'due' | 'all'>('all');
 
-  const safeIndex = cards.length > 0 ? Math.min(currentIndex, cards.length - 1) : 0;
-  const activeCard = cards[safeIndex];
-  const masteredCount = cards.filter((c) => masteredCardIds.includes(c.id)).length;
-  const progressPct = cards.length > 0 ? Math.round(((safeIndex + 1) / cards.length) * 100) : 0;
+  useEffect(() => {
+    const validIds = new Set(sourceFiles.map((file) => file.id));
+    setSelectedFileIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [sourceFiles]);
+
+  useEffect(() => {
+    if (!isGenerating && awaitingFreshDeck) {
+      setAwaitingFreshDeck(false);
+      setCurrentIndex(0);
+      setIsFlipped(false);
+    }
+  }, [isGenerating, awaitingFreshDeck]);
+
+  const activeSelectedFiles = resolveSelectedMaterials(sourceFiles, selectedFileIds, true);
+
+  const orderedCards = useMemo(
+    () => orderFlashcardsForReview(cards, scheduleMap),
+    [cards, scheduleMap]
+  );
+
+  const dueCount = useMemo(
+    () => countDueFlashcards(cards, scheduleMap),
+    [cards, scheduleMap]
+  );
+
+  const visibleCards = useMemo(() => {
+    if (reviewFilter === 'due') {
+      return orderedCards.filter((card) => isCardDue(scheduleMap[card.id]));
+    }
+    return orderedCards;
+  }, [orderedCards, reviewFilter, scheduleMap]);
+
+  const safeIndex =
+    visibleCards.length > 0 ? Math.min(currentIndex, visibleCards.length - 1) : 0;
+  const activeCard = visibleCards[safeIndex];
+  const activeSchedule = activeCard ? scheduleMap[activeCard.id] : undefined;
+
+  const masteredCount = cards.filter((c) => {
+    const sched = scheduleMap[c.id];
+    return sched?.rating === 'easy' || masteredCardIds.includes(c.id);
+  }).length;
+  const progressPct =
+    visibleCards.length > 0 ? Math.round(((safeIndex + 1) / visibleCards.length) * 100) : 0;
 
   const goTo = (nextIdx: number) => {
     setIsFlipped(false);
     setCurrentIndex(nextIdx);
   };
 
-  const handleMarkAndAdvance = (cardId: string, shouldBeMastered: boolean) => {
-    const alreadyMastered = masteredCardIds.includes(cardId);
-    if (shouldBeMastered !== alreadyMastered) {
-      onToggleMastered(cardId);
+  const handleRateAndAdvance = (cardId: string, rating: FlashcardDifficulty) => {
+    if (onRateCard) {
+      onRateCard(cardId, rating);
+    } else {
+      const alreadyMastered = masteredCardIds.includes(cardId);
+      const shouldBeMastered = rating === 'easy';
+      if (shouldBeMastered !== alreadyMastered) {
+        onToggleMastered(cardId);
+      }
     }
-    if (safeIndex < cards.length - 1) {
-      goTo(safeIndex + 1);
+    setIsFlipped(false);
+    if (reviewFilter === 'due') {
+      // Next due card moves into safeIndex (or wraps smoothly if at end)
+      setCurrentIndex((prev) => Math.max(0, Math.min(prev, Math.max(0, visibleCards.length - 2))));
+    } else if (safeIndex < visibleCards.length - 1) {
+      setCurrentIndex(safeIndex + 1);
     }
+  };
+
+  const handleToggleFileId = (id: string) => {
+    setSelectedFileIds((prev) => toggleIdInList(prev, id, sourceFiles.length || 100));
+  };
+
+  const handleSelectAllFiles = () => {
+    setSelectedFileIds(sourceFiles.map((file) => file.id));
+  };
+
+  const handleClearAllFiles = () => {
+    setSelectedFileIds([]);
+  };
+
+  const triggerGenerateForFiles = (targetFiles: CohortMaterial[]) => {
+    setAwaitingFreshDeck(true);
+    setCurrentIndex(0);
+    setIsFlipped(false);
+    onGenerateAi(targetFiles, cardCount);
+  };
+
+  const handleConfirmFileSelection = () => {
+    const targetFiles = resolveSelectedMaterials(sourceFiles, selectedFileIds, true);
+    if (selectedFileIds.length === 0) {
+      setSelectedFileIds(sourceFiles.map((file) => file.id));
+    }
+    setHasConfirmedSelection(true);
+    triggerGenerateForFiles(targetFiles);
+  };
+
+  const getScheduleBadge = (rec?: FlashcardScheduleRecord) => {
+    if (!rec) return null;
+    if (rec.rating === 'hard') {
+      return {
+        label: `${dict.flashcardsRateHard} · ${dict.flashcardsHardHint}`,
+        cls: 'text-rose-300',
+      };
+    }
+    if (rec.rating === 'medium') {
+      return {
+        label: `${dict.flashcardsRateMedium} · ${rec.intervalDays}d`,
+        cls: 'text-amber-300',
+      };
+    }
+    return {
+      label: `${dict.flashcardsRateEasy} · ${rec.intervalDays}d`,
+      cls: 'text-emerald-300',
+    };
   };
 
   return (
@@ -78,7 +201,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
         <button
           type="button"
           onClick={onBackToSubject}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-300 hover:text-blue-200 transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-300 hover:text-blue-200 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           <span>{dict.backToSubjectFiles}</span>
@@ -94,30 +217,106 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
             />
           </div>
           <span className="text-xs font-mono text-slate-300 tabular-nums" dir="ltr">
-            {cards.length > 0 ? `${safeIndex + 1} / ${cards.length}` : '0 / 0'}
+            {visibleCards.length > 0 ? `${safeIndex + 1} / ${visibleCards.length}` : '0 / 0'}
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={onGenerateAi}
-          disabled={isGenerating || sourceFiles.length === 0}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-500 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
-          <span>{isGenerating ? dict.flashcardsGenerating : dict.flashcardsGenerateAi}</span>
-        </button>
+        {hasConfirmedSelection && (
+          <button
+            type="button"
+            data-testid="flashcards-generate-ai-btn"
+            onClick={() => triggerGenerateForFiles(activeSelectedFiles)}
+            disabled={isGenerating || sourceFiles.length === 0}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-500 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
+            <span>{isGenerating ? dict.flashcardsGenerating : dict.flashcardsGenerateAi}</span>
+          </button>
+        )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg sm:text-xl font-bold text-white">{dict.flashcardsTitle}</h1>
           <p className="text-xs text-slate-400 ltr-academic mt-0.5">{subjectTitleFr}</p>
         </div>
-        <div className="text-xs font-medium text-emerald-300 tabular-nums">
-          {masteredCount} {dict.flashcardsMasteredBadge}
+
+        <div className="flex flex-wrap items-center gap-3">
+          {cards.length > 0 && hasConfirmedSelection && (
+            <div className="inline-flex items-center bg-[#182230] p-1 rounded-xl border border-[#2B3B52] gap-1">
+              <button
+                type="button"
+                data-testid="flashcards-filter-due"
+                onClick={() => {
+                  setReviewFilter('due');
+                  setCurrentIndex(0);
+                  setIsFlipped(false);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                  reviewFilter === 'due'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {dict.flashcardsFilterDue} ({dueCount})
+              </button>
+              <button
+                type="button"
+                data-testid="flashcards-filter-all"
+                onClick={() => {
+                  setReviewFilter('all');
+                  setCurrentIndex(0);
+                  setIsFlipped(false);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                  reviewFilter === 'all'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {dict.flashcardsFilterAll} ({cards.length})
+              </button>
+            </div>
+          )}
+
+          <div className="text-xs font-medium text-slate-300 flex items-center gap-3 tabular-nums">
+            <span className="text-amber-300">
+              {dueCount} {dict.flashcardsDueCountLabel}
+            </span>
+            <span className="text-slate-600" aria-hidden="true">
+              ·
+            </span>
+            <span className="text-emerald-300">
+              {masteredCount} {dict.flashcardsMasteredBadge}
+            </span>
+          </div>
         </div>
       </div>
+
+      {/* Active Selected Files Bar */}
+      {sourceFiles.length > 0 && hasConfirmedSelection && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[#182230] border border-[#28374B]">
+          <div className="text-xs text-slate-300 flex flex-wrap items-center gap-1.5 min-w-0">
+            <span className="font-semibold text-blue-300 shrink-0">
+              {dict.flashcardsSelectedFilesLabel}
+            </span>
+            <span dir="ltr" className="font-mono text-slate-100 truncate max-w-full ltr-academic">
+              {activeSelectedFiles.length === sourceFiles.length && sourceFiles.length > 2
+                ? `${dict.catAll} (${sourceFiles.length})`
+                : activeSelectedFiles.map((file) => file.title).join(' · ')}
+            </span>
+          </div>
+          <button
+            type="button"
+            data-testid="flashcards-change-files-btn"
+            onClick={() => setHasConfirmedSelection(false)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-200 bg-[#1F2D40] border border-[#354B68] hover:bg-[#293B54] hover:text-white transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>{dict.flashcardsChangeFilesBtn}</span>
+          </button>
+        </div>
+      )}
 
       {aiError && (
         <div
@@ -153,32 +352,101 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
             </button>
           </div>
         </div>
-      ) : !activeCard ? (
+      ) : !hasConfirmedSelection ? (
+        <SourceMaterialSelector
+          files={sourceFiles}
+          selectedIds={selectedFileIds}
+          title={dict.flashcardsSelectPromptTitle}
+          subtitle={dict.flashcardsSelectPromptDesc}
+          confirmSelectedLabel={dict.flashcardsGenerateSelectedBtn}
+          confirmAllFallbackLabel={dict.flashcardsGenerateAllFallbackBtn}
+          generatingLabel={dict.flashcardsGenerating}
+          viewSavedLabel={
+            cards.length > 0 ? `${dict.flashcardsViewSavedBtn} (${cards.length})` : undefined
+          }
+          isGenerating={isGenerating}
+          uiLang={uiLang}
+          dict={dict}
+          testIdPrefix="flashcards"
+          questionCount={cardCount}
+          countOptions={[4, 6, 8, 12]}
+          minCount={1}
+          maxCount={20}
+          countPromptLabel={dict.flashcardCountLabel}
+          countUnitLabel={dict.cardsUnit}
+          onChangeCount={setCardCount}
+          onToggleId={handleToggleFileId}
+          onSelectAll={handleSelectAllFiles}
+          onClearAll={handleClearAllFiles}
+          onConfirm={handleConfirmFileSelection}
+          onViewSaved={
+            cards.length > 0
+              ? () => {
+                  setHasConfirmedSelection(true);
+                  setCurrentIndex(0);
+                  setIsFlipped(false);
+                }
+              : undefined
+          }
+        />
+      ) : (awaitingFreshDeck && isGenerating) || cards.length === 0 ? (
         <div className="max-w-lg mx-auto py-10 text-center space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-[#1D2838] border border-[#2F4058] text-blue-300 flex items-center justify-center mx-auto">
-            <Layers className="w-7 h-7" />
+            {isGenerating ? (
+              <RefreshCw className="w-7 h-7 animate-spin" />
+            ) : (
+              <Layers className="w-7 h-7" />
+            )}
           </div>
-          <h2 className="text-lg font-bold text-white">{dict.flashcardsReadyTitle}</h2>
+          <h2 className="text-lg font-bold text-white">
+            {isGenerating ? dict.flashcardsGenerating : dict.flashcardsReadyTitle}
+          </h2>
           <p className="text-sm text-slate-300 leading-relaxed">{dict.flashcardsReadyDesc}</p>
-          <div className="pt-2">
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
-              onClick={onGenerateAi}
+              onClick={() => triggerGenerateForFiles(activeSelectedFiles)}
               disabled={isGenerating}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 transition-colors cursor-pointer shadow-lg"
             >
               <RefreshCw className={`w-4 h-4 ${isGenerating ? 'animate-spin' : ''}`} />
               <span>{isGenerating ? dict.flashcardsGenerating : dict.flashcardsGenerateAi}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setHasConfirmedSelection(false)}
+              className="px-4 py-3 rounded-xl text-sm font-semibold text-slate-200 bg-[#1B2533] border border-[#2C3A4E] hover:bg-[#243144] transition-colors cursor-pointer"
+            >
+              {dict.flashcardsChangeFilesBtn}
+            </button>
           </div>
+        </div>
+      ) : !activeCard && reviewFilter === 'due' ? (
+        <div className="max-w-lg mx-auto py-10 text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-7 h-7" />
+          </div>
+          <h2 className="text-lg font-bold text-white">{dict.flashcardsAllCaughtUp}</h2>
+          <button
+            type="button"
+            onClick={() => {
+              setReviewFilter('all');
+              setCurrentIndex(0);
+              setIsFlipped(false);
+            }}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer"
+          >
+            <span>
+              {dict.flashcardsFilterAll} ({cards.length})
+            </span>
+          </button>
         </div>
       ) : null}
 
-      {sourceFiles.length > 0 && activeCard && (
+      {sourceFiles.length > 0 && hasConfirmedSelection && !(awaitingFreshDeck && isGenerating) && activeCard && (
         <div className="max-w-2xl mx-auto space-y-6 pt-2">
           {/* Stacked 3D Flip Deck */}
           <div className="relative perspective-1000">
-            {/* Subtle deck card behind */}
             <div
               className="absolute inset-x-4 -bottom-2.5 h-8 bg-[#182231] border border-[#28384E] rounded-2xl opacity-70 pointer-events-none"
               aria-hidden="true"
@@ -215,14 +483,23 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
 
                 <div
                   dir="ltr"
-                  className="text-xs text-slate-400 flex items-center justify-between"
+                  className="text-xs text-slate-400 flex items-center justify-between gap-2"
                 >
                   <span>Question</span>
-                  {masteredCardIds.includes(activeCard.id) && (
-                    <span className="text-emerald-300 font-semibold">
-                      {dict.flashcardsMasteredBadge}
-                    </span>
-                  )}
+                  {(() => {
+                    const badge = getScheduleBadge(activeSchedule);
+                    if (badge) {
+                      return <span className={`font-semibold ${badge.cls}`}>{badge.label}</span>;
+                    }
+                    if (masteredCardIds.includes(activeCard.id)) {
+                      return (
+                        <span className="text-emerald-300 font-semibold">
+                          {dict.flashcardsMasteredBadge}
+                        </span>
+                      );
+                    }
+                    return null;
+                  })()}
                 </div>
               </div>
 
@@ -260,38 +537,71 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
             </motion.button>
           </div>
 
-          {/* Tactile Controls */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
-            <div className="flex items-center justify-center gap-2.5 sm:order-2">
+          {/* SM-2 Tactile Rating Buttons + Prev/Next */}
+          <div className="space-y-3 pt-2">
+            <div className="grid grid-cols-3 gap-2.5">
               <button
                 type="button"
-                onClick={() => handleMarkAndAdvance(activeCard.id, false)}
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-amber-200 bg-[#25242A] border border-amber-500/35 rounded-xl hover:bg-amber-950/50 transition-colors whitespace-nowrap"
+                data-testid="flashcard-rate-hard"
+                onClick={() => handleRateAndAdvance(activeCard.id, 'hard')}
+                className={`flex flex-col items-center justify-center gap-0.5 px-3 py-2.5 rounded-xl border transition-colors cursor-pointer ${
+                  activeSchedule?.rating === 'hard'
+                    ? 'bg-rose-600 border-rose-400 text-white'
+                    : 'bg-rose-950/50 border-rose-500/40 text-rose-200 hover:bg-rose-900/60'
+                }`}
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{dict.flashcardsReviewAgain}</span>
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap">
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  <span>{dict.flashcardsRateHard}</span>
+                </span>
+                <span className="text-[10px] opacity-80">{dict.flashcardsHardHint}</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => handleMarkAndAdvance(activeCard.id, true)}
-                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
-                  masteredCardIds.includes(activeCard.id)
-                    ? 'bg-emerald-600 border-emerald-400 text-white'
-                    : 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200 hover:bg-emerald-900/70'
+                data-testid="flashcard-rate-medium"
+                onClick={() => handleRateAndAdvance(activeCard.id, 'medium')}
+                className={`flex flex-col items-center justify-center gap-0.5 px-3 py-2.5 rounded-xl border transition-colors cursor-pointer ${
+                  activeSchedule?.rating === 'medium'
+                    ? 'bg-amber-600 border-amber-400 text-white'
+                    : 'bg-amber-950/50 border-amber-500/40 text-amber-200 hover:bg-amber-900/60'
                 }`}
               >
-                <Check className="w-4 h-4" />
-                <span>{dict.flashcardsMarkMastered}</span>
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap">
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>{dict.flashcardsRateMedium}</span>
+                </span>
+                <span className="text-[10px] opacity-80">{dict.flashcardsMediumHint}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="flashcard-rate-easy"
+                onClick={() => handleRateAndAdvance(activeCard.id, 'easy')}
+                className={`flex flex-col items-center justify-center gap-0.5 px-3 py-2.5 rounded-xl border transition-colors cursor-pointer ${
+                  activeSchedule?.rating === 'easy' || masteredCardIds.includes(activeCard.id)
+                    ? 'bg-emerald-600 border-emerald-400 text-white'
+                    : 'bg-emerald-950/55 border-emerald-500/45 text-emerald-200 hover:bg-emerald-900/70'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap">
+                  {activeSchedule?.rating === 'easy' ? (
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Zap className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{dict.flashcardsRateEasy}</span>
+                </span>
+                <span className="text-[10px] opacity-80">{dict.flashcardsEasyHint}</span>
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-3 sm:contents">
+            <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
                 disabled={safeIndex === 0}
                 onClick={() => goTo(safeIndex - 1)}
-                className="sm:order-1 inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-slate-200 bg-[#1B2636] border border-[#2E3F55] rounded-xl hover:bg-[#233146] disabled:opacity-35 transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-200 bg-[#1B2636] border border-[#2E3F55] rounded-xl hover:bg-[#233146] disabled:opacity-35 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
                 <span>{dict.flashcardsPrev}</span>
@@ -299,9 +609,9 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
 
               <button
                 type="button"
-                disabled={safeIndex >= cards.length - 1}
+                disabled={safeIndex >= visibleCards.length - 1}
                 onClick={() => goTo(safeIndex + 1)}
-                className="sm:order-3 inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-slate-200 bg-[#1B2636] border border-[#2E3F55] rounded-xl hover:bg-[#233146] disabled:opacity-35 transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-200 bg-[#1B2636] border border-[#2E3F55] rounded-xl hover:bg-[#233146] disabled:opacity-35 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <span>{dict.flashcardsNext}</span>
                 <ChevronRight className="w-4 h-4 rtl:rotate-180" />

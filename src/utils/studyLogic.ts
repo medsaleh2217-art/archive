@@ -2,11 +2,19 @@ import type {
   AcademicModule,
   CodeChallenge,
   CohortMaterial,
+  FlashcardDifficulty,
+  FlashcardItem,
+  FlashcardScheduleRecord,
   MaterialCategory,
   MindMapData,
+  ModuleCheatSheetData,
   ModuleGroupCode,
+  ModuleProgress,
+  ModuleReadinessSummary,
+  ModuleReadinessTelemetry,
   PodcastEpisode,
   PodcastLang,
+  StudyNoteItem,
   StudyTaskItem,
 } from '../types';
 
@@ -774,6 +782,418 @@ export function isImageMaterialRecord(
 ): boolean {
   return material.fileType === 'image' || isImageFileName(material.fileName);
 }
+
+export function resolveSelectedMaterials(
+  allMaterials: CohortMaterial[],
+  selectedIds: string[],
+  fallbackToAll = true
+): CohortMaterial[] {
+  if (!Array.isArray(selectedIds) || selectedIds.length === 0) {
+    return fallbackToAll ? [...allMaterials] : [];
+  }
+  const selectedSet = new Set(selectedIds);
+  return allMaterials.filter((item) => selectedSet.has(item.id));
+}
+
+export function filterChallengesBySelectedMaterials(
+  challenges: CodeChallenge[],
+  selectedMaterials: CohortMaterial[]
+): CodeChallenge[] {
+  if (!Array.isArray(selectedMaterials) || selectedMaterials.length === 0) {
+    return [...challenges];
+  }
+  const selectedIdSet = new Set(selectedMaterials.map((item) => item.id));
+  const selectedTitlesLower = selectedMaterials
+    .map((item) => item.title.trim().toLowerCase())
+    .filter((title) => title.length > 0);
+
+  return challenges.filter((challenge) => {
+    if (Array.isArray(challenge.sourceMaterialIds) && challenge.sourceMaterialIds.length > 0) {
+      return challenge.sourceMaterialIds.some((id) => selectedIdSet.has(id));
+    }
+    const sourceTitle = challenge.sourceTdTitle.trim().toLowerCase();
+    if (!sourceTitle) return false;
+    return selectedTitlesLower.some(
+      (title) =>
+        sourceTitle === title ||
+        (title.length >= 3 && sourceTitle.includes(title)) ||
+        (sourceTitle.length >= 3 && title.includes(sourceTitle))
+    );
+  });
+}
+
+export function clampQuestionCount(
+  raw: unknown,
+  min = 1,
+  max = 12,
+  fallback = 4
+): number {
+  const numeric = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(numeric)) return fallback;
+  const rounded = Math.round(numeric);
+  return Math.min(max, Math.max(min, rounded));
+}
+
+function normalizePromptFingerprint(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .trim();
+}
+
+export function dedupeGeneratedChallenges<
+  T extends Pick<CodeChallenge, 'promptFr' | 'codeTemplate'>
+>(items: T[], existingPrompts: string[] = []): T[] {
+  const seenPrompts = new Set(
+    existingPrompts
+      .map((p) => normalizePromptFingerprint(p))
+      .filter((fp) => fp.length > 0)
+  );
+  const seenTemplates = new Set<string>();
+  const unique: T[] = [];
+
+  for (const item of items) {
+    if (!item || typeof item.codeTemplate !== 'string' || !item.codeTemplate.trim()) continue;
+    const promptFp = normalizePromptFingerprint(item.promptFr || '');
+    const templateFp = item.codeTemplate.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (promptFp && seenPrompts.has(promptFp)) continue;
+    if (seenTemplates.has(templateFp)) continue;
+    if (promptFp) seenPrompts.add(promptFp);
+    seenTemplates.add(templateFp);
+    unique.push(item);
+  }
+
+  return unique;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HARD_RETRY_MS = 10 * 60 * 1000;
+
+export function computeNextCardSchedule(
+  cardId: string,
+  rating: FlashcardDifficulty,
+  existing?: FlashcardScheduleRecord,
+  nowMs = Date.now()
+): FlashcardScheduleRecord {
+  const prevEase = existing?.easeFactor ?? 2.5;
+  const prevReps = existing?.repetitions ?? 0;
+  const prevInterval = existing?.intervalDays ?? 0;
+  const prevMistakes = existing?.mistakeCount ?? 0;
+
+  if (rating === 'hard') {
+    return {
+      cardId,
+      rating: 'hard',
+      intervalDays: 0,
+      easeFactor: Math.max(1.3, Number((prevEase - 0.2).toFixed(2))),
+      repetitions: 0,
+      mistakeCount: prevMistakes + 1,
+      lastReviewedMs: nowMs,
+      dueAtMs: nowMs + HARD_RETRY_MS,
+    };
+  }
+
+  if (rating === 'medium') {
+    const nextReps = prevReps + 1;
+    const intervalDays =
+      nextReps === 1 ? 1 : nextReps === 2 ? 3 : Math.min(30, Math.max(2, Math.round(prevInterval * prevEase * 0.85)));
+    return {
+      cardId,
+      rating: 'medium',
+      intervalDays,
+      easeFactor: Math.max(1.3, Math.min(2.8, Number((prevEase - 0.02).toFixed(2)))),
+      repetitions: nextReps,
+      mistakeCount: prevMistakes,
+      lastReviewedMs: nowMs,
+      dueAtMs: nowMs + intervalDays * DAY_MS,
+    };
+  }
+
+  const nextReps = prevReps + 1;
+  const intervalDays =
+    nextReps === 1 ? 4 : nextReps === 2 ? 7 : Math.min(45, Math.max(4, Math.round(prevInterval * prevEase)));
+  return {
+    cardId,
+    rating: 'easy',
+    intervalDays,
+    easeFactor: Math.min(2.8, Number((prevEase + 0.1).toFixed(2))),
+    repetitions: nextReps,
+    mistakeCount: prevMistakes,
+    lastReviewedMs: nowMs,
+    dueAtMs: nowMs + intervalDays * DAY_MS,
+  };
+}
+
+export function isCardDue(
+  record: FlashcardScheduleRecord | undefined,
+  nowMs = Date.now()
+): boolean {
+  if (!record) return true;
+  if (record.rating === 'hard') return true;
+  return record.dueAtMs <= nowMs;
+}
+
+export function countDueFlashcards(
+  cards: FlashcardItem[],
+  scheduleMap: Record<string, FlashcardScheduleRecord>,
+  nowMs = Date.now()
+): number {
+  return cards.filter((card) => isCardDue(scheduleMap[card.id], nowMs)).length;
+}
+
+export function orderFlashcardsForReview(
+  cards: FlashcardItem[],
+  scheduleMap: Record<string, FlashcardScheduleRecord>,
+  nowMs = Date.now()
+): FlashcardItem[] {
+  const getRank = (card: FlashcardItem): number => {
+    const rec = scheduleMap[card.id];
+    if (!rec) return 2;
+    if (rec.rating === 'hard') return 0;
+    if (rec.dueAtMs <= nowMs) return 1;
+    if (rec.rating === 'medium') return 3;
+    return 4;
+  };
+
+  return [...cards].sort((a, b) => {
+    const rankDiff = getRank(a) - getRank(b);
+    if (rankDiff !== 0) return rankDiff;
+    const recA = scheduleMap[a.id];
+    const recB = scheduleMap[b.id];
+    if (recA && recB) {
+      if (recA.mistakeCount !== recB.mistakeCount) {
+        return recB.mistakeCount - recA.mistakeCount;
+      }
+      return recA.dueAtMs - recB.dueAtMs;
+    }
+    return 0;
+  });
+}
+
+export function createEmptyReadinessTelemetry(): ModuleReadinessTelemetry {
+  return {
+    testedMaterialIds: [],
+    attemptedChallengeIds: [],
+    mistakeChallengeIds: [],
+    topicMistakes: {},
+  };
+}
+
+export function recordChallengeAttempt(
+  telemetry: ModuleReadinessTelemetry | undefined,
+  challenge: Pick<CodeChallenge, 'id' | 'sourceMaterialIds' | 'sourceTdTitle' | 'topicTag'>,
+  isCorrect: boolean,
+  nowMs = Date.now()
+): ModuleReadinessTelemetry {
+  const base = telemetry ?? createEmptyReadinessTelemetry();
+  const testedSet = new Set(base.testedMaterialIds);
+  for (const matId of challenge.sourceMaterialIds ?? []) {
+    if (matId) testedSet.add(matId);
+  }
+
+  const attemptedSet = new Set(base.attemptedChallengeIds);
+  attemptedSet.add(challenge.id);
+
+  const mistakeSet = new Set(base.mistakeChallengeIds);
+  const nextTopics = { ...base.topicMistakes };
+
+  if (isCorrect) {
+    mistakeSet.delete(challenge.id);
+  } else {
+    mistakeSet.add(challenge.id);
+    const topicKey = (challenge.topicTag || challenge.sourceTdTitle || 'TD').trim();
+    if (topicKey) {
+      nextTopics[topicKey] = (nextTopics[topicKey] ?? 0) + 1;
+    }
+  }
+
+  return {
+    testedMaterialIds: Array.from(testedSet),
+    attemptedChallengeIds: Array.from(attemptedSet),
+    mistakeChallengeIds: Array.from(mistakeSet),
+    topicMistakes: nextTopics,
+    lastPracticedMs: nowMs,
+  };
+}
+
+export function computeModuleReadiness(params: {
+  moduleId: string;
+  materials: CohortMaterial[];
+  challenges: CodeChallenge[];
+  cards: FlashcardItem[];
+  notes: StudyNoteItem[];
+  progress?: ModuleProgress;
+  scheduleMap?: Record<string, FlashcardScheduleRecord>;
+  telemetry?: ModuleReadinessTelemetry;
+  nowMs?: number;
+}): ModuleReadinessSummary {
+  const {
+    moduleId,
+    materials,
+    challenges,
+    cards,
+    notes,
+    progress,
+    scheduleMap = {},
+    telemetry,
+    nowMs = Date.now(),
+  } = params;
+
+  const moduleMaterials = materials.filter((m) => m.moduleId === moduleId);
+  const moduleNotes = notes.filter((n) => n.moduleId === moduleId);
+  const solvedSet = new Set(progress?.solvedChallengeIds ?? []);
+  const masteredSet = new Set(progress?.masteredCardIds ?? []);
+  const testedIdSet = new Set(telemetry?.testedMaterialIds ?? []);
+
+  for (const challenge of challenges) {
+    if (!solvedSet.has(challenge.id)) continue;
+    for (const matId of challenge.sourceMaterialIds ?? []) {
+      if (matId) testedIdSet.add(matId);
+    }
+    const sourceTitleLower = challenge.sourceTdTitle.trim().toLowerCase();
+    if (sourceTitleLower) {
+      for (const mat of moduleMaterials) {
+        if (mat.title.trim().toLowerCase() === sourceTitleLower) {
+          testedIdSet.add(mat.id);
+        }
+      }
+    }
+  }
+
+  const untestedMaterials = moduleMaterials.filter((m) => !testedIdSet.has(m.id));
+  const testedMaterialsCount = moduleMaterials.length - untestedMaterials.length;
+
+  let effectiveCardPoints = 0;
+  let hardCardsCount = 0;
+  for (const card of cards) {
+    const sched = scheduleMap[card.id];
+    if (sched?.rating === 'hard') {
+      hardCardsCount += 1;
+    } else if (sched?.rating === 'easy' || masteredSet.has(card.id)) {
+      effectiveCardPoints += 1;
+    } else if (sched?.rating === 'medium') {
+      effectiveCardPoints += 0.55;
+    }
+  }
+
+  const dueCardsCount = countDueFlashcards(cards, scheduleMap, nowMs);
+  const solvedChallengesCount = challenges.filter((c) => solvedSet.has(c.id)).length;
+  const mistakeChallengesCount = (telemetry?.mistakeChallengeIds ?? []).length;
+
+  const totalMaterials = moduleMaterials.length;
+  const totalChallenges = challenges.length;
+  const totalCards = cards.length;
+  const notesCount = moduleNotes.length;
+
+  let weightedSum = 0;
+  let activeWeights = 0;
+
+  if (totalMaterials > 0) {
+    weightedSum += (testedMaterialsCount / totalMaterials) * 35;
+    activeWeights += 35;
+  }
+  if (totalChallenges > 0) {
+    weightedSum += (solvedChallengesCount / totalChallenges) * 30;
+    activeWeights += 30;
+  }
+  if (totalCards > 0) {
+    weightedSum += (effectiveCardPoints / totalCards) * 25;
+    activeWeights += 25;
+  }
+  if (totalMaterials > 0 || notesCount > 0) {
+    weightedSum += Math.min(1, notesCount / 2) * 10;
+    activeWeights += 10;
+  }
+
+  const scorePct = activeWeights === 0 ? 0 : Math.min(100, Math.round((weightedSum / activeWeights) * 100));
+
+  const weakTopics = Object.entries(telemetry?.topicMistakes ?? {})
+    .map(([topic, count]) => ({ topic, count }))
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+
+  return {
+    moduleId,
+    scorePct,
+    totalMaterials,
+    testedMaterialsCount,
+    untestedMaterials,
+    totalChallenges,
+    solvedChallengesCount,
+    mistakeChallengesCount,
+    totalCards,
+    masteredCardsCount: masteredSet.size,
+    dueCardsCount,
+    hardCardsCount,
+    notesCount,
+    weakTopics,
+  };
+}
+
+export function buildModuleCheatSheetData(params: {
+  moduleId: string;
+  notes: StudyNoteItem[];
+  cards: FlashcardItem[];
+  challenges: CodeChallenge[];
+  mindMap: MindMapData | null;
+  progress?: ModuleProgress;
+  scheduleMap?: Record<string, FlashcardScheduleRecord>;
+  telemetry?: ModuleReadinessTelemetry;
+}): ModuleCheatSheetData {
+  const {
+    moduleId,
+    notes,
+    cards,
+    challenges,
+    mindMap,
+    progress,
+    scheduleMap = {},
+    telemetry,
+  } = params;
+
+  const moduleNotes = notes
+    .filter((n) => n.moduleId === moduleId)
+    .sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+  const masteredSet = new Set(progress?.masteredCardIds ?? []);
+  const prioritizedCards = orderFlashcardsForReview(cards, scheduleMap)
+    .map((card) => ({
+      card,
+      difficulty: scheduleMap[card.id]?.rating ?? (masteredSet.has(card.id) ? ('easy' as const) : undefined),
+    }))
+    .sort((a, b) => {
+      const score = (diff?: FlashcardDifficulty) =>
+        diff === 'hard' ? 0 : diff === 'medium' ? 1 : diff === undefined ? 2 : 3;
+      return score(a.difficulty) - score(b.difficulty);
+    })
+    .slice(0, 16);
+
+  const mistakeSet = new Set(telemetry?.mistakeChallengeIds ?? []);
+  const keyChallenges = [...challenges]
+    .sort((a, b) => {
+      const aErr = mistakeSet.has(a.id) ? 0 : 1;
+      const bErr = mistakeSet.has(b.id) ? 0 : 1;
+      return aErr - bErr;
+    })
+    .slice(0, 10)
+    .map((challenge) => ({
+      challenge,
+      isMistake: mistakeSet.has(challenge.id),
+    }));
+
+  return {
+    moduleId,
+    notes: moduleNotes,
+    priorityCards: prioritizedCards,
+    keyChallenges,
+    mindMap,
+  };
+}
+
+
+
 
 
 

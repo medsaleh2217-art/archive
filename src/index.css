@@ -166,3 +166,28 @@ html[dir="ltr"] .illustration-mask {
     transition-duration: 0.01ms !important;
   }
 }
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #cheat-sheet-print-area,
+  #cheat-sheet-print-area * {
+    visibility: visible;
+  }
+
+  #cheat-sheet-print-area {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}
+

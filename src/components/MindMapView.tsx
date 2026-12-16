@@ -7,6 +7,7 @@ import {
   ChevronsUpDown,
   Download,
   FilePlus2,
+  FolderOpen,
   GitBranch,
   Minus,
   Plus,
@@ -14,19 +15,21 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
-import type { MindMapData } from '../types';
+import type { CohortMaterial, MindMapData, UiLang } from '../types';
 import type { UiDictionary } from '../utils/i18n';
 import type { MindMapSourceSelection } from '../utils/studyLogic';
-import { countMindMapNodes } from '../utils/studyLogic';
+import { countMindMapNodes, resolveSelectedMaterials } from '../utils/studyLogic';
+import { SourceMaterialSelector } from './SourceMaterialSelector';
 
 interface MindMapViewProps {
   mindMap: MindMapData | null;
   subjectTitleFr: string;
   sourceSelection: MindMapSourceSelection;
+  uiLang: UiLang;
   dict: UiDictionary;
   isGenerating: boolean;
   aiError: string | null;
-  onGenerateAi: () => void;
+  onGenerateAi: (selectedFiles: CohortMaterial[]) => void;
   onOpenUpload: () => void;
   onBackToSubject: () => void;
 }
@@ -53,6 +56,7 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
   mindMap,
   subjectTitleFr,
   sourceSelection,
+  uiLang,
   dict,
   isGenerating,
   aiError,
@@ -60,6 +64,8 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
   onOpenUpload,
   onBackToSubject,
 }) => {
+  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
+  const [isChoosingSources, setIsChoosingSources] = useState(false);
   // Collapsed by default matching NotebookLM: only Root Node + ">" chevron initially
   const [rootExpanded, setRootExpanded] = useState(false);
   const [expandedBranches, setExpandedBranches] = useState<Record<string, boolean>>({});
@@ -86,7 +92,30 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
     setSelectedId(null);
     setSelectedNote(null);
     setZoom(1);
+    setIsChoosingSources(false);
   }, [mindMap?.moduleId, mindMap?.rootLabel, mindMap?.branches.length]);
+
+  useEffect(() => {
+    const validIds = new Set(sourceSelection.files.map((f) => f.id));
+    setSelectedFileIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [sourceSelection.files]);
+
+  const activeSourceFiles = resolveSelectedMaterials(
+    sourceSelection.files,
+    selectedFileIds,
+    true
+  );
+
+  const handleToggleFileId = (id: string) => {
+    setSelectedFileIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleGenerateWithSelection = () => {
+    setIsChoosingSources(false);
+    onGenerateAi(activeSourceFiles);
+  };
 
   const recomputeLinks = useCallback(() => {
     const stage = treeStageRef.current;
@@ -254,27 +283,27 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
     );
   }
 
-  // Ready state when source files exist but Mind Map hasn't been extracted yet
-  if (!mindMap) {
+  // Ready or re-selecting source files
+  if (!mindMap || isChoosingSources) {
     return (
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25 }}
-        className="bg-[#1B1F27] border border-[#2D3545] text-slate-100 rounded-3xl p-6 sm:p-10 space-y-6 shadow-xl"
+        className="bg-[#1B1F27] border border-[#2D3545] text-slate-100 rounded-3xl p-6 sm:p-8 space-y-6 shadow-xl"
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <button
             type="button"
-            onClick={onBackToSubject}
+            onClick={mindMap && isChoosingSources ? () => setIsChoosingSources(false) : onBackToSubject}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-300 hover:text-blue-200 transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
             <span>{dict.backToSubjectFiles}</span>
           </button>
 
-          <span className="text-xs font-semibold text-indigo-200 bg-[#2A3142] border border-[#3C465E] px-3 py-1 rounded-full">
-            {sourceBadgeText} ({sourceSelection.files.length})
+          <span className="text-xs font-medium text-indigo-200 ltr-academic" dir="ltr">
+            {subjectTitleFr} · {sourceBadgeText} ({sourceSelection.files.length})
           </span>
         </div>
 
@@ -287,41 +316,25 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
           </div>
         )}
 
-        <div className="max-w-lg mx-auto py-10 text-center space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-[#2B3342] border border-[#3E485C] text-indigo-300 flex items-center justify-center mx-auto">
-            <GitBranch className="w-7 h-7" />
-          </div>
-          <h1 className="text-lg sm:text-xl font-bold text-white ltr-academic" dir="ltr">
-            {subjectTitleFr}
-          </h1>
-          <p className="text-sm font-semibold text-slate-200">{dict.mindMapReadyPromptTitle}</p>
-          <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-            {dict.mindMapReadyPromptDesc}
-          </p>
-
-          <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1" dir="ltr">
-            {sourceSelection.files.map((file) => (
-              <span
-                key={file.id}
-                className="text-[11px] font-mono text-slate-300 bg-[#252B36] border border-[#363F50] px-2.5 py-1 rounded-lg ltr-academic"
-              >
-                {file.title}
-              </span>
-            ))}
-          </div>
-
-          <div className="pt-3">
-            <button
-              type="button"
-              onClick={onGenerateAi}
-              disabled={isGenerating}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-semibold text-white bg-[#4F63D2] hover:bg-[#5E72E4] disabled:opacity-60 transition-colors cursor-pointer shadow-lg"
-            >
-              <RefreshCw className={`w-4 h-4 ${isGenerating ? 'animate-spin' : ''}`} />
-              <span>{isGenerating ? dict.mindMapGenerating : dict.mindMapGenerateAi}</span>
-            </button>
-          </div>
-        </div>
+        <SourceMaterialSelector
+          files={sourceSelection.files}
+          selectedIds={selectedFileIds}
+          title={dict.mindMapReadyPromptTitle}
+          subtitle={dict.mindMapSourcePickerLabel}
+          confirmSelectedLabel={dict.mindMapGenerateAi}
+          confirmAllFallbackLabel={dict.mindMapGenerateAi}
+          generatingLabel={dict.mindMapGenerating}
+          viewSavedLabel={mindMap && isChoosingSources ? dict.closeReader : undefined}
+          isGenerating={isGenerating}
+          uiLang={uiLang}
+          dict={dict}
+          testIdPrefix="mindmap"
+          onToggleId={handleToggleFileId}
+          onSelectAll={() => setSelectedFileIds(sourceSelection.files.map((f) => f.id))}
+          onClearAll={() => setSelectedFileIds([])}
+          onConfirm={handleGenerateWithSelection}
+          onViewSaved={mindMap && isChoosingSources ? () => setIsChoosingSources(false) : undefined}
+        />
       </motion.div>
     );
   }
@@ -365,7 +378,16 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
           </span>
           <button
             type="button"
-            onClick={onGenerateAi}
+            data-testid="mindmap-change-files-btn"
+            onClick={() => setIsChoosingSources(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-200 bg-[#272F40] hover:bg-[#323C52] border border-[#3A455C] rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-indigo-300" />
+            <span>{dict.mindMapChangeFilesBtn}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onGenerateAi(activeSourceFiles)}
             disabled={isGenerating}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#4F63D2] hover:bg-[#5E72E4] rounded-xl disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
           >

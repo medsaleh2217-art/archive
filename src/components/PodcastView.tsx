@@ -5,12 +5,15 @@ import {
   CheckCircle2,
   Download,
   FilePlus2,
+  FolderOpen,
   Headphones,
   Languages,
+  MessageCircleQuestion,
   Mic,
   Pause,
   Play,
   RefreshCw,
+  Send,
   SkipBack,
   SkipForward,
   Sparkles,
@@ -21,6 +24,7 @@ import type {
   PodcastEngine,
   PodcastEpisode,
   PodcastLang,
+  PodcastQaItem,
   UiLang,
 } from '../types';
 import type { UiDictionary } from '../utils/i18n';
@@ -28,7 +32,9 @@ import {
   computePodcastTurnWindows,
   findActivePodcastTurnIndex,
   resolvePodcastAudioForLang,
+  resolveSelectedMaterials,
 } from '../utils/studyLogic';
+import { SourceMaterialSelector } from './SourceMaterialSelector';
 
 interface PodcastViewProps {
   episode: PodcastEpisode | null;
@@ -41,8 +47,19 @@ interface PodcastViewProps {
   isGeneratingAudio: boolean;
   error: string | null;
   errorCode: string | null;
-  onGeneratePodcast: (engine: PodcastEngine, focusPrompt: string, language: PodcastLang) => void;
+  onGeneratePodcast: (
+    engine: PodcastEngine,
+    focusPrompt: string,
+    language: PodcastLang,
+    selectedFiles: CohortMaterial[]
+  ) => void;
   onGenerateAudio: (episode: PodcastEpisode, spokenLang: PodcastLang) => void;
+  onAskPodcastQuestion: (
+    episode: PodcastEpisode,
+    question: string,
+    spokenLang: PodcastLang,
+    selectedFiles: CohortMaterial[]
+  ) => Promise<PodcastQaItem | null>;
   onOpenUpload: () => void;
   onBackToSubject: () => void;
 }
@@ -67,6 +84,7 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
   errorCode,
   onGeneratePodcast,
   onGenerateAudio,
+  onAskPodcastQuestion,
   onOpenUpload,
   onBackToSubject,
 }) => {
@@ -75,6 +93,8 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
   );
   const [selectedLang, setSelectedLang] = useState<PodcastLang>(episode?.language ?? uiLang);
   const [focusPrompt, setFocusPrompt] = useState('');
+  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
+  const [isChoosingSources, setIsChoosingSources] = useState(false);
   const [activeDisplayLang, setActiveDisplayLang] = useState<PodcastLang>(episode?.language ?? uiLang);
   const [activeTurnIdx, setActiveTurnIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -82,6 +102,10 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<1 | 1.25 | 1.5>(1);
+  const [askInput, setAskInput] = useState('');
+  const [isAsking, setIsAsking] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
+  const [qaList, setQaList] = useState<PodcastQaItem[]>([]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -115,6 +139,9 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
     setDuration(0);
     setIsPlaying(false);
     setIsSpeechReading(false);
+    setIsChoosingSources(false);
+    setQaList([]);
+    setAskError(null);
     if (episode?.language) {
       setActiveDisplayLang(episode.language);
       setSelectedLang(episode.language);
@@ -126,6 +153,22 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
       window.speechSynthesis.cancel();
     }
   }, [episode?.id, episode?.language, episode?.engine]);
+
+  useEffect(() => {
+    const validIds = new Set(sourceFiles.map((f) => f.id));
+    setSelectedFileIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [sourceFiles]);
+
+  const activeSourceFiles = useMemo(
+    () => resolveSelectedMaterials(sourceFiles, selectedFileIds, true),
+    [sourceFiles, selectedFileIds]
+  );
+
+  const handleToggleFileId = (id: string) => {
+    setSelectedFileIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
 
   useEffect(() => {
     return () => {
@@ -254,6 +297,42 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
     speakFrom(activeTurnIdx);
   };
 
+  const handleAskSubmit = async (e?: React.FormEvent, presetQuestion?: string) => {
+    if (e) e.preventDefault();
+    if (!episode) return;
+    const questionText = (presetQuestion ?? askInput).trim();
+    if (!questionText || isAsking) return;
+
+    setIsAsking(true);
+    setAskError(null);
+    try {
+      const answer = await onAskPodcastQuestion(
+        episode,
+        questionText,
+        activeDisplayLang,
+        activeSourceFiles
+      );
+      if (answer) {
+        setQaList((prev) => [answer, ...prev]);
+        if (!presetQuestion) setAskInput('');
+      }
+    } catch (err) {
+      setAskError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsAsking(false);
+    }
+  };
+
+  const handleSpeakReply = (item: PodcastQaItem) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(
+      showArabicText ? item.answerAr || item.answerFr : item.answerFr || item.answerAr
+    );
+    utterance.lang = showArabicText ? 'ar-SA' : 'fr-FR';
+    window.speechSynthesis.speak(utterance);
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -379,6 +458,55 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
               </button>
             </div>
 
+            {/* Selected Files Summary + Toggle Picker */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+              <div className="text-xs text-slate-600 flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-slate-700">
+                  {activeSourceFiles.length} / {sourceFiles.length} {dict.sourceSelectedLabel}
+                </span>
+                <span className="text-slate-400">·</span>
+                <span className="ltr-academic truncate max-w-[320px] text-slate-500" dir="ltr">
+                  {activeSourceFiles.map((f) => f.title).join(', ')}
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="podcast-change-files-btn"
+                onClick={() => setIsChoosingSources((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-blue-600" />
+                <span>{dict.podcastChangeFilesBtn}</span>
+              </button>
+            </div>
+
+            {isChoosingSources && (
+              <div className="pt-1">
+                <SourceMaterialSelector
+                  files={sourceFiles}
+                  selectedIds={selectedFileIds}
+                  title={dict.podcastSourcePickerLabel}
+                  subtitle={dict.podcastReadyDesc}
+                  confirmSelectedLabel={dict.podcastGenerateBtn}
+                  confirmAllFallbackLabel={dict.podcastGenerateBtn}
+                  generatingLabel={dict.podcastGenerating}
+                  viewSavedLabel={episode ? dict.closeReader : undefined}
+                  isGenerating={isGenerating}
+                  uiLang={uiLang}
+                  dict={dict}
+                  testIdPrefix="podcast"
+                  onToggleId={handleToggleFileId}
+                  onSelectAll={() => setSelectedFileIds(sourceFiles.map((f) => f.id))}
+                  onClearAll={() => setSelectedFileIds([])}
+                  onConfirm={() => {
+                    setIsChoosingSources(false);
+                    onGeneratePodcast(selectedEngine, focusPrompt, selectedLang, activeSourceFiles);
+                  }}
+                  onViewSaved={episode ? () => setIsChoosingSources(false) : undefined}
+                />
+              </div>
+            )}
+
             {/* Focus input + Generate trigger */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <input
@@ -391,7 +519,9 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
               />
               <button
                 type="button"
-                onClick={() => onGeneratePodcast(selectedEngine, focusPrompt, selectedLang)}
+                onClick={() =>
+                  onGeneratePodcast(selectedEngine, focusPrompt, selectedLang, activeSourceFiles)
+                }
                 disabled={isGenerating}
                 data-testid="podcast-generate-btn"
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-700 hover:to-blue-700 disabled:opacity-60 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
@@ -414,7 +544,7 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
                 type="button"
                 onClick={() => {
                   setSelectedEngine('gemini');
-                  onGeneratePodcast('gemini', focusPrompt, selectedLang);
+                  onGeneratePodcast('gemini', focusPrompt, selectedLang, activeSourceFiles);
                 }}
                 disabled={isGenerating}
                 className="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -448,24 +578,26 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
           </div>
         </section>
       ) : !episode ? (
-        <section className="bg-[#111824] border border-[#243244] text-slate-100 rounded-3xl p-8 sm:p-12 text-center space-y-4 shadow-xl">
-          <div className="w-14 h-14 rounded-2xl bg-[#1C2738] border border-[#2D3F58] text-violet-300 flex items-center justify-center mx-auto">
-            <Mic className="w-7 h-7" />
-          </div>
-          <h2 className="text-xl font-bold text-white">{dict.podcastReadyTitle}</h2>
-          <p className="text-sm text-slate-300 max-w-lg mx-auto leading-relaxed">
-            {dict.podcastReadyDesc}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1" dir="ltr">
-            {sourceFiles.slice(0, 6).map((file) => (
-              <span
-                key={file.id}
-                className="text-[11px] font-mono text-slate-300 bg-[#1B2533] border border-[#2D3E54] px-2.5 py-1 rounded-lg ltr-academic"
-              >
-                {file.title}
-              </span>
-            ))}
-          </div>
+        <section className="bg-[#111824] border border-[#243244] text-slate-100 rounded-3xl p-6 sm:p-8 shadow-xl">
+          <SourceMaterialSelector
+            files={sourceFiles}
+            selectedIds={selectedFileIds}
+            title={dict.podcastReadyTitle}
+            subtitle={dict.podcastSourcePickerLabel}
+            confirmSelectedLabel={dict.podcastGenerateBtn}
+            confirmAllFallbackLabel={dict.podcastGenerateBtn}
+            generatingLabel={dict.podcastGenerating}
+            isGenerating={isGenerating}
+            uiLang={uiLang}
+            dict={dict}
+            testIdPrefix="podcast-ready"
+            onToggleId={handleToggleFileId}
+            onSelectAll={() => setSelectedFileIds(sourceFiles.map((f) => f.id))}
+            onClearAll={() => setSelectedFileIds([])}
+            onConfirm={() =>
+              onGeneratePodcast(selectedEngine, focusPrompt, selectedLang, activeSourceFiles)
+            }
+          />
         </section>
       ) : (
         <div className="space-y-6">
@@ -819,6 +951,107 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
               </ul>
             </section>
           </div>
+          {/* Interactive Quick Question Inside Podcast */}
+          <section
+            data-testid="podcast-ask-section"
+            className="bg-white/95 rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageCircleQuestion className="w-5 h-5 text-violet-600 shrink-0" />
+                <h3 className="text-base font-bold text-slate-900">{dict.podcastAskTitle}</h3>
+              </div>
+              {activeTurn && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleAskSubmit(
+                      undefined,
+                      showArabicText
+                        ? `اشرح لي بمثال مبسط نقطة: ${activeTurn.chapterTitleAr}`
+                        : `Explique-moi avec un exemple simple : ${activeTurn.chapterTitleFr}`
+                    )
+                  }
+                  disabled={isAsking}
+                  className="text-xs font-semibold text-violet-700 hover:text-violet-800 bg-violet-50 hover:bg-violet-100 border border-violet-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                >
+                  {showArabicText ? 'مثال على هذا المحور' : 'Exemple sur ce chapitre'}
+                </button>
+              )}
+            </div>
+
+            <form
+              onSubmit={(e) => void handleAskSubmit(e)}
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+            >
+              <input
+                type="text"
+                data-testid="podcast-ask-input"
+                value={askInput}
+                onChange={(e) => setAskInput(e.target.value)}
+                placeholder={dict.podcastAskPlaceholder}
+                aria-label={dict.podcastAskTitle}
+                className="flex-1 bg-slate-50 focus:bg-white border border-slate-200 focus:border-violet-500 rounded-xl px-4 py-2.5 text-sm text-slate-800 outline-none"
+              />
+              <button
+                type="submit"
+                data-testid="podcast-ask-submit-btn"
+                disabled={isAsking || !askInput.trim()}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{isAsking ? dict.podcastAsking : dict.podcastAskBtn}</span>
+              </button>
+            </form>
+
+            {askError && (
+              <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                {askError}
+              </div>
+            )}
+
+            {qaList.length === 0 ? (
+              <p className="text-xs text-slate-500">{dict.podcastAskEmptyHint}</p>
+            ) : (
+              <div className="space-y-3">
+                {qaList.map((item) => (
+                  <div
+                    key={item.id}
+                    data-testid="podcast-qa-item"
+                    className="rounded-2xl border border-violet-200/80 bg-violet-50/40 p-4 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-xs font-bold text-violet-900" dir="auto">
+                        {item.question}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleSpeakReply(item)}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 hover:text-violet-900 shrink-0 cursor-pointer"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span>{dict.podcastAskReadReply}</span>
+                      </button>
+                    </div>
+                    <p
+                      className="text-xs sm:text-sm text-slate-700 leading-relaxed"
+                      dir={showArabicText ? 'rtl' : 'ltr'}
+                    >
+                      {showArabicText ? item.answerAr : item.answerFr}
+                    </p>
+                    {item.codeOrFormula && (
+                      <pre
+                        className="text-xs font-mono text-emerald-200 bg-[#0F1622] rounded-xl px-3 py-2 overflow-x-auto"
+                        dir="ltr"
+                      >
+                        <code>{item.codeOrFormula}</code>
+                      </pre>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       )}
     </motion.div>

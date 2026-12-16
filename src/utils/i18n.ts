@@ -273,6 +273,77 @@ export interface UiDictionary {
   uploadPendingNotice: string;
   uploadSubmittedPendingToast: string;
   uploadSubmittedApprovedToast: string;
+  sourceSelectAll: string;
+  sourceClearAll: string;
+  sourceSelectedLabel: string;
+  testMeSelectPromptTitle: string;
+  testMeSelectPromptDesc: string;
+  testMeStartSelectedBtn: string;
+  testMeStartAllFallbackBtn: string;
+  testMeChangeTdBtn: string;
+  testMeSelectedTdsLabel: string;
+  testMeViewSavedMatchingBtn: string;
+  flashcardsSelectPromptTitle: string;
+  flashcardsSelectPromptDesc: string;
+  flashcardsGenerateSelectedBtn: string;
+  flashcardsGenerateAllFallbackBtn: string;
+  flashcardsChangeFilesBtn: string;
+  flashcardsSelectedFilesLabel: string;
+  flashcardsViewSavedBtn: string;
+  questionCountLabel: string;
+  flashcardCountLabel: string;
+  customCountPlaceholder: string;
+  questionsUnit: string;
+  cardsUnit: string;
+  prevChallengeAria: string;
+  nextChallengeAria: string;
+  mindMapSourcePickerLabel: string;
+  mindMapChangeFilesBtn: string;
+  podcastSourcePickerLabel: string;
+  podcastChangeFilesBtn: string;
+  podcastAskTitle: string;
+  podcastAskPlaceholder: string;
+  podcastAskBtn: string;
+  podcastAsking: string;
+  podcastAskEmptyHint: string;
+  podcastAskReadReply: string;
+  flashcardsRateHard: string;
+  flashcardsRateMedium: string;
+  flashcardsRateEasy: string;
+  flashcardsHardHint: string;
+  flashcardsMediumHint: string;
+  flashcardsEasyHint: string;
+  flashcardsFilterDue: string;
+  flashcardsFilterAll: string;
+  flashcardsDueCountLabel: string;
+  flashcardsAllCaughtUp: string;
+  sandboxTitle: string;
+  sandboxOpenBtn: string;
+  sandboxRunCodeBtn: string;
+  sandboxRunning: string;
+  sandboxResetBtn: string;
+  sandboxRunInSandboxBtn: string;
+  sandboxOutputLabel: string;
+  sandboxSqlSeedNote: string;
+  sandboxNoOutput: string;
+  readinessSectionTitle: string;
+  readinessScoreLabel: string;
+  readinessUntestedLabel: string;
+  readinessDueCardsLabel: string;
+  readinessWeakTopicsLabel: string;
+  readinessPracticeTdBtn: string;
+  readinessReviewCardsBtn: string;
+  readinessAllReadyBadge: string;
+  cheatSheetBtn: string;
+  cheatSheetModalTitle: string;
+  cheatSheetSubtitle: string;
+  cheatSheetPrintPdfBtn: string;
+  cheatSheetDownloadMdBtn: string;
+  cheatSheetNotesHeading: string;
+  cheatSheetCardsHeading: string;
+  cheatSheetChallengesHeading: string;
+  cheatSheetMindMapHeading: string;
+  cheatSheetEmptyHint: string;
 }
 
 const AR_DICT: UiDictionary = {
@@ -548,6 +619,77 @@ const AR_DICT: UiDictionary = {
   uploadPendingNotice: 'سيُرسل هذا الملف إلى مدير الموقع للمراجعة والموافقة قبل نشره لجميع الطلبة.',
   uploadSubmittedPendingToast: 'تم رفع الملف بنجاح وإرساله لمراجعة مدير الموقع قبل النشر.',
   uploadSubmittedApprovedToast: 'تم رفع الملف ونشره مباشرة في الأرشيف وحفظه في Firebase.',
+  sourceSelectAll: 'تحديد الكل',
+  sourceClearAll: 'مسح التحديد',
+  sourceSelectedLabel: 'محدد',
+  testMeSelectPromptTitle: 'في أي ملف TD تريد أن تُختبر؟',
+  testMeSelectPromptDesc: 'اختر ملف TD واحداً أو اثنين أو حددها جميعاً، أو ابدأ مباشرة لاختبارك في كل ملفات الـ TD.',
+  testMeStartSelectedBtn: 'ابدأ الاختبار من المحدد',
+  testMeStartAllFallbackBtn: 'اختبار من جميع ملفات الـ TD',
+  testMeChangeTdBtn: 'تغيير ملفات الـ TD',
+  testMeSelectedTdsLabel: 'الاختبار من:',
+  testMeViewSavedMatchingBtn: 'عرض التمارين المحفوظة لهذا الاختيار',
+  flashcardsSelectPromptTitle: 'من أي ملفات تريد توليد بطاقات المراجعة؟',
+  flashcardsSelectPromptDesc: 'اختر ملفاً واحداً أو ملفين أو حدد الكل لاستخراج البطاقات منها، أو أنشئها من جميع ملفات المادة.',
+  flashcardsGenerateSelectedBtn: 'توليد البطاقات من المحدد',
+  flashcardsGenerateAllFallbackBtn: 'توليد من جميع الملفات',
+  flashcardsChangeFilesBtn: 'تغيير الملفات المختارة',
+  flashcardsSelectedFilesLabel: 'البطاقات من:',
+  flashcardsViewSavedBtn: 'عرض البطاقات المحفوظة',
+  questionCountLabel: 'كم عدد الأسئلة التي تريد توليدها؟',
+  flashcardCountLabel: 'كم عدد البطاقات التي تريد توليدها؟',
+  customCountPlaceholder: 'أو عدد آخر',
+  questionsUnit: 'أسئلة',
+  cardsUnit: 'بطاقات',
+  prevChallengeAria: 'السؤال السابق',
+  nextChallengeAria: 'السؤال التالي',
+  mindMapSourcePickerLabel: 'اختر ملفات Cours أو TD لبناء الخارطة الذهنية:',
+  mindMapChangeFilesBtn: 'تغيير الملفات',
+  podcastSourcePickerLabel: 'اختر الملفات التي يرتكز عليها البودكاست:',
+  podcastChangeFilesBtn: 'تغيير الملفات',
+  podcastAskTitle: 'اسأل سؤالاً سريعاً داخل البودكاست',
+  podcastAskPlaceholder: 'اسأل عن فكرة ذُكرت في الحلقة أو اطلب مثالاً مبسطاً...',
+  podcastAskBtn: 'إرسال السؤال',
+  podcastAsking: 'جاري الإجابة...',
+  podcastAskEmptyHint: 'اطرح أي سؤال حول ما سمعته وسيشرحه لك الأستاذ الفوري من نفس الملفات.',
+  podcastAskReadReply: 'استمع للرد',
+  flashcardsRateHard: 'صعب',
+  flashcardsRateMedium: 'متوسط',
+  flashcardsRateEasy: 'سهل',
+  flashcardsHardHint: 'إعادة قريباً',
+  flashcardsMediumHint: '١–٣ أيام',
+  flashcardsEasyHint: 'مُتقَن (+٤ أيام)',
+  flashcardsFilterDue: 'المستحقة الآن',
+  flashcardsFilterAll: 'كل البطاقات',
+  flashcardsDueCountLabel: 'مستحقة للمراجعة',
+  flashcardsAllCaughtUp: 'ممتاز! أكملت جميع البطاقات المستحقة الآن.',
+  sandboxTitle: 'مختبر تشغيل الكود الفوري (Python / SQL)',
+  sandboxOpenBtn: 'مختبر الكود',
+  sandboxRunCodeBtn: 'تشغيل الكود',
+  sandboxRunning: 'جاري التنفيذ...',
+  sandboxResetBtn: 'استعادة النموذج',
+  sandboxRunInSandboxBtn: 'تشغيل في المختبر',
+  sandboxOutputLabel: 'نتيجة التنفيذ',
+  sandboxSqlSeedNote: 'جداول تجريبية جاهزة: etudiants, modules, notes (أو أنشئ جداولك بـ CREATE TABLE)',
+  sandboxNoOutput: 'تم التنفيذ بنجاح بدون مخرجات نصية.',
+  readinessSectionTitle: 'مؤشر الجاهزية للامتحان',
+  readinessScoreLabel: 'الجاهزية',
+  readinessUntestedLabel: 'ملفات لم تُختبر بعد',
+  readinessDueCardsLabel: 'بطاقات مستحقة',
+  readinessWeakTopicsLabel: 'نقاط تحتاج تركيزاً:',
+  readinessPracticeTdBtn: 'تدرّب الآن',
+  readinessReviewCardsBtn: 'راجع البطاقات',
+  readinessAllReadyBadge: 'جاهزية ممتازة',
+  cheatSheetBtn: 'ورقة المراجعة (PDF)',
+  cheatSheetModalTitle: 'ورقة المراجعة المركّزة للطباعة (Cheat Sheet)',
+  cheatSheetSubtitle: 'تجمع أهم ملخصاتك والبطاقات الصعبة وأفكار التمارين في صفحة واحدة جاهزة للطباعة أو الحفظ كـ PDF.',
+  cheatSheetPrintPdfBtn: 'طباعة / حفظ كـ PDF',
+  cheatSheetDownloadMdBtn: 'تنزيل Markdown',
+  cheatSheetNotesHeading: 'أفكاري وملخصاتي',
+  cheatSheetCardsHeading: 'بطاقات تحتاج تثبيتاً',
+  cheatSheetChallengesHeading: 'أنماط الكود والأخطاء الشائعة',
+  cheatSheetMindMapHeading: 'هيكل مفاهيم المادة',
+  cheatSheetEmptyHint: 'أضف ملخصات أو بطاقات أو اختبر نفسك في هذه المادة لتتجمع تلقائياً هنا.',
 };
 
 const FR_DICT: UiDictionary = {
@@ -823,6 +965,77 @@ const FR_DICT: UiDictionary = {
   uploadPendingNotice: 'Votre document sera transmis à l’administrateur pour vérification avant d’être visible par toute la promotion.',
   uploadSubmittedPendingToast: 'Fichier envoyé avec succès ! Il sera publié après validation par l’administrateur.',
   uploadSubmittedApprovedToast: 'Fichier publié directement et enregistré dans Firebase.',
+  sourceSelectAll: 'Tout sélectionner',
+  sourceClearAll: 'Tout désélectionner',
+  sourceSelectedLabel: 'sélectionné(s)',
+  testMeSelectPromptTitle: 'Sur quel(s) TD voulez-vous être testé ?',
+  testMeSelectPromptDesc: 'Choisissez un, deux ou tous les fichiers TD pour générer des exercices ciblés, ou testez-vous sur l’ensemble.',
+  testMeStartSelectedBtn: 'Démarrer avec la sélection',
+  testMeStartAllFallbackBtn: 'Tester sur tous les TD',
+  testMeChangeTdBtn: 'Changer les TD',
+  testMeSelectedTdsLabel: 'TD actifs :',
+  testMeViewSavedMatchingBtn: 'Voir les défis enregistrés',
+  flashcardsSelectPromptTitle: 'Depuis quels fichiers générer les flashcards ?',
+  flashcardsSelectPromptDesc: 'Sélectionnez un, deux ou tous les fichiers du module, ou générez des cartes depuis tout le module.',
+  flashcardsGenerateSelectedBtn: 'Générer depuis la sélection',
+  flashcardsGenerateAllFallbackBtn: 'Générer depuis tout le module',
+  flashcardsChangeFilesBtn: 'Changer les fichiers',
+  flashcardsSelectedFilesLabel: 'Sources :',
+  flashcardsViewSavedBtn: 'Voir les cartes enregistrées',
+  questionCountLabel: 'Combien de questions voulez-vous générer ?',
+  flashcardCountLabel: 'Combien de cartes voulez-vous générer ?',
+  customCountPlaceholder: 'Autre',
+  questionsUnit: 'questions',
+  cardsUnit: 'cartes',
+  prevChallengeAria: 'Défi précédent',
+  nextChallengeAria: 'Défi suivant',
+  mindMapSourcePickerLabel: 'Choisissez les fichiers Cours ou TD pour la carte :',
+  mindMapChangeFilesBtn: 'Changer les fichiers',
+  podcastSourcePickerLabel: 'Choisissez les fichiers sources du podcast :',
+  podcastChangeFilesBtn: 'Changer les fichiers',
+  podcastAskTitle: 'Poser une question sur l’épisode',
+  podcastAskPlaceholder: 'Demandez une clarification ou un exemple sur ce passage...',
+  podcastAskBtn: 'Demander',
+  podcastAsking: 'Réponse...',
+  podcastAskEmptyHint: 'Posez n’importe quelle question sur le contenu entendu ; réponse basée sur vos supports.',
+  podcastAskReadReply: 'Écouter',
+  flashcardsRateHard: 'Difficile',
+  flashcardsRateMedium: 'Moyen',
+  flashcardsRateEasy: 'Facile',
+  flashcardsHardHint: 'À revoir vite',
+  flashcardsMediumHint: '1–3 jours',
+  flashcardsEasyHint: 'Maîtrisée (+4 j)',
+  flashcardsFilterDue: 'À réviser',
+  flashcardsFilterAll: 'Toutes',
+  flashcardsDueCountLabel: 'à réviser',
+  flashcardsAllCaughtUp: 'Bravo ! Toutes les cartes dues ont été révisées.',
+  sandboxTitle: 'Bac à sable d’exécution (Python / SQL)',
+  sandboxOpenBtn: 'Exécuter du code',
+  sandboxRunCodeBtn: 'Exécuter',
+  sandboxRunning: 'Exécution...',
+  sandboxResetBtn: 'Réinitialiser',
+  sandboxRunInSandboxBtn: 'Tester dans le sandbox',
+  sandboxOutputLabel: 'Résultat d’exécution',
+  sandboxSqlSeedNote: 'Tables de démonstration prêtes : etudiants, modules, notes (ou utilisez CREATE TABLE)',
+  sandboxNoOutput: 'Exécution terminée sans sortie texte.',
+  readinessSectionTitle: 'Indicateur de préparation aux examens',
+  readinessScoreLabel: 'Préparation',
+  readinessUntestedLabel: 'supports non testés',
+  readinessDueCardsLabel: 'cartes à revoir',
+  readinessWeakTopicsLabel: 'Points à renforcer :',
+  readinessPracticeTdBtn: 'S’entraîner',
+  readinessReviewCardsBtn: 'Réviser cartes',
+  readinessAllReadyBadge: 'Prêt',
+  cheatSheetBtn: 'Fiche de révision (PDF)',
+  cheatSheetModalTitle: 'Fiche de révision synthétique (Cheat Sheet)',
+  cheatSheetSubtitle: 'Regroupe vos notes, cartes difficiles et exercices clés pour impression ou export PDF.',
+  cheatSheetPrintPdfBtn: 'Imprimer / Enregistrer en PDF',
+  cheatSheetDownloadMdBtn: 'Télécharger Markdown',
+  cheatSheetNotesHeading: 'Mes synthèses',
+  cheatSheetCardsHeading: 'Cartes prioritaires',
+  cheatSheetChallengesHeading: 'Modèles de code & erreurs fréquentes',
+  cheatSheetMindMapHeading: 'Synthèse des concepts',
+  cheatSheetEmptyHint: 'Ajoutez des notes, générez des cartes ou lancez un défi pour alimenter cette fiche.',
 };
 
 export function getUiDict(lang: UiLang): UiDictionary {

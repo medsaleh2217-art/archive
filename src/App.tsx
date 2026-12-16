@@ -7,10 +7,12 @@ import {
   CalendarCheck,
   CheckCircle2,
   Clock,
+  Code2,
   Download,
   Eye,
   FileCode,
   FileText,
+  Gauge,
   GitBranch,
   Globe,
   Headphones,
@@ -21,6 +23,7 @@ import {
   MoreVertical,
   Pencil,
   Plus,
+  Printer,
   Search,
   ShieldCheck,
   Sparkles,
@@ -33,14 +36,18 @@ import type {
   AuthUserSummary,
   CodeChallenge,
   CohortMaterial,
+  FlashcardDifficulty,
   FlashcardItem,
+  FlashcardScheduleRecord,
   MaterialCategory,
   MindMapData,
   ModuleLogoRecord,
   ModuleProgress,
+  ModuleReadinessTelemetry,
   PodcastEngine,
   PodcastEpisode,
   PodcastLang,
+  PodcastQaItem,
   StudyNoteItem,
   StudyTaskItem,
   StudyTaskKind,
@@ -49,9 +56,12 @@ import type {
 } from './types';
 import { getCategoryLabel, getUiDict } from './utils/i18n';
 import {
+  buildModuleCheatSheetData,
   canIncludePdfBase64InRequest,
   canManageMaterial,
   canViewMaterial,
+  computeModuleReadiness,
+  computeNextCardSchedule,
   countMaterialsByCategory,
   detectImageMimeFromBytes,
   detectImageMimeFromFileName,
@@ -64,6 +74,7 @@ import {
   isImageMaterialRecord,
   parseSafeJsonText,
   partitionMaterialsByStatus,
+  recordChallengeAttempt,
   removeMaterialById,
   sanitizeScheduleTime,
   selectFlashcardSourceMaterials,
@@ -74,6 +85,7 @@ import {
   toggleIdInList,
   upsertMaterials,
 } from './utils/studyLogic';
+import { detectSandboxLanguage, type SandboxLanguage } from './utils/codeRunner';
 import {
   compressImageBytesForAi,
   deleteLocalPdfBytes,
@@ -120,6 +132,8 @@ import { PodcastView } from './components/PodcastView';
 import { HeroIsometricSvg } from './components/HeroIsometricSvg';
 import { AuthModal } from './components/AuthModal';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { CodeSandboxModal } from './components/CodeSandboxModal';
+import { CheatSheetModal } from './components/CheatSheetModal';
 
 type PageView =
   | 'home'
@@ -140,6 +154,8 @@ const LOCAL_CHALLENGES_KEY = 'da2i_challenges_v1';
 const LOCAL_NOTES_KEY = 'da2i_study_notes_v1';
 const LOCAL_TASKS_KEY = 'da2i_study_tasks_v1';
 const LOCAL_PODCASTS_KEY = 'da2i_podcasts_v1';
+const LOCAL_SRS_KEY = 'da2i_srs_v1';
+const LOCAL_READINESS_KEY = 'da2i_readiness_v1';
 
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -297,6 +313,12 @@ export default function App() {
   const [progressByModule, setProgressByModule] = useState<Record<string, ModuleProgress>>(
     () => readLocalJson<Record<string, ModuleProgress>>(LOCAL_PROGRESS_KEY, {})
   );
+  const [srsByModule, setSrsByModule] = useState<
+    Record<string, Record<string, FlashcardScheduleRecord>>
+  >(() => readLocalJson<Record<string, Record<string, FlashcardScheduleRecord>>>(LOCAL_SRS_KEY, {}));
+  const [readinessByModule, setReadinessByModule] = useState<
+    Record<string, ModuleReadinessTelemetry>
+  >(() => readLocalJson<Record<string, ModuleReadinessTelemetry>>(LOCAL_READINESS_KEY, {}));
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authUser, setAuthUser] = useState<AuthUserSummary | null>(null);
@@ -314,6 +336,17 @@ export default function App() {
   const [readerMaterial, setReaderMaterial] = useState<CohortMaterial | null>(null);
   const [postReadMaterial, setPostReadMaterial] = useState<CohortMaterial | null>(null);
   const [plannerPrefillTitle, setPlannerPrefillTitle] = useState<string>('');
+  const [sandboxState, setSandboxState] = useState<{
+    isOpen: boolean;
+    language: SandboxLanguage;
+    code: string;
+    sourceLabel?: string;
+  }>({
+    isOpen: false,
+    language: 'python',
+    code: '',
+  });
+  const [isCheatSheetOpen, setIsCheatSheetOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [uploadDefaultCategory, setUploadDefaultCategory] = useState<MaterialCategory>('td');
   const [editingMaterial, setEditingMaterial] = useState<CohortMaterial | null>(null);
@@ -652,6 +685,83 @@ export default function App() {
     masteredCardIds: [],
     solvedChallengeIds: [],
   };
+
+  const activeSrsMap = srsByModule[activeModule.id] ?? {};
+
+  const allReadinessSummaries = useMemo(
+    () =>
+      ACADEMIC_MODULES.map((mod) =>
+        computeModuleReadiness({
+          moduleId: mod.id,
+          materials: visibleCatalogMaterials,
+          challenges: extraChallenges.filter((c) => c.moduleId === mod.id),
+          cards: flashcardsByModule[mod.id] ?? [],
+          notes: studyNotesByModule[mod.id] ?? [],
+          progress: progressByModule[mod.id],
+          scheduleMap: srsByModule[mod.id],
+          telemetry: readinessByModule[mod.id],
+        })
+      ),
+    [
+      visibleCatalogMaterials,
+      extraChallenges,
+      flashcardsByModule,
+      studyNotesByModule,
+      progressByModule,
+      srsByModule,
+      readinessByModule,
+    ]
+  );
+
+  const activeReadinessSummary = useMemo(
+    () =>
+      allReadinessSummaries.find((s) => s.moduleId === activeModule.id) ??
+      computeModuleReadiness({
+        moduleId: activeModule.id,
+        materials: visibleCatalogMaterials,
+        challenges: activeChallenges,
+        cards: activeFlashcards,
+        notes: activeStudyNotes,
+        progress: activeProgress,
+        scheduleMap: activeSrsMap,
+        telemetry: readinessByModule[activeModule.id],
+      }),
+    [
+      allReadinessSummaries,
+      activeModule.id,
+      visibleCatalogMaterials,
+      activeChallenges,
+      activeFlashcards,
+      activeStudyNotes,
+      activeProgress,
+      activeSrsMap,
+      readinessByModule,
+    ]
+  );
+
+  const activeCheatSheetData = useMemo(
+    () =>
+      buildModuleCheatSheetData({
+        moduleId: activeModule.id,
+        notes: activeStudyNotes,
+        cards: activeFlashcards,
+        challenges: activeChallenges,
+        mindMap: activeMindMap,
+        progress: activeProgress,
+        scheduleMap: activeSrsMap,
+        telemetry: readinessByModule[activeModule.id],
+      }),
+    [
+      activeModule.id,
+      activeStudyNotes,
+      activeFlashcards,
+      activeChallenges,
+      activeMindMap,
+      activeProgress,
+      activeSrsMap,
+      readinessByModule,
+    ]
+  );
 
   const navigateHome = () => {
     setFabMenuOpen(false);
@@ -1209,6 +1319,36 @@ export default function App() {
     });
   };
 
+  const handleRateFlashcard = (cardId: string, rating: FlashcardDifficulty) => {
+    const currentMap = srsByModule[activeModule.id] ?? {};
+    const nextRecord = computeNextCardSchedule(cardId, rating, currentMap[cardId]);
+    const nextSrs = {
+      ...srsByModule,
+      [activeModule.id]: {
+        ...currentMap,
+        [cardId]: nextRecord,
+      },
+    };
+    setSrsByModule(nextSrs);
+    try {
+      localStorage.setItem(LOCAL_SRS_KEY, JSON.stringify(nextSrs));
+    } catch {
+      // Ignore storage error
+    }
+
+    const isMasteredNow = activeProgress.masteredCardIds.includes(cardId);
+    const shouldBeMastered = rating === 'easy';
+    if (shouldBeMastered !== isMasteredNow) {
+      const nextMastered = shouldBeMastered
+        ? toggleIdInList(activeProgress.masteredCardIds, cardId)
+        : activeProgress.masteredCardIds.filter((id) => id !== cardId);
+      updateModuleProgress({
+        ...activeProgress,
+        masteredCardIds: nextMastered,
+      });
+    }
+  };
+
   const handleChallengeSolved = (challengeId: string) => {
     if (activeProgress.solvedChallengeIds.includes(challengeId)) return;
     const nextSolved = toggleIdInList(activeProgress.solvedChallengeIds, challengeId);
@@ -1216,6 +1356,56 @@ export default function App() {
       ...activeProgress,
       solvedChallengeIds: nextSolved,
     });
+  };
+
+  const handleChallengeAttempt = (challenge: CodeChallenge, isCorrect: boolean) => {
+    const nextTelemetry = recordChallengeAttempt(
+      readinessByModule[activeModule.id],
+      challenge,
+      isCorrect
+    );
+    const nextMap = {
+      ...readinessByModule,
+      [activeModule.id]: nextTelemetry,
+    };
+    setReadinessByModule(nextMap);
+    try {
+      localStorage.setItem(LOCAL_READINESS_KEY, JSON.stringify(nextMap));
+    } catch {
+      // Ignore storage error
+    }
+  };
+
+  const openSandboxWithCode = (
+    code?: string,
+    language?: SandboxLanguage,
+    sourceLabel?: string
+  ) => {
+    const fallbackLang = detectSandboxLanguage({ moduleLang: activeModule.programmingLang });
+    setFabMenuOpen(false);
+    setSandboxState({
+      isOpen: true,
+      language: language ?? fallbackLang,
+      code: code ?? '',
+      sourceLabel: sourceLabel ?? activeModule.titleFr,
+    });
+  };
+
+  const openSubjectToolFromPlanner = (
+    moduleId: string,
+    tool: 'testme' | 'flashcards' | 'cheatsheet'
+  ) => {
+    setActiveModuleId(moduleId);
+    setCategoryFilter('all');
+    setSearchQuery('');
+    setFabMenuOpen(false);
+    if (tool === 'cheatsheet') {
+      setPageView('subject');
+      setIsCheatSheetOpen(true);
+    } else {
+      setPageView(tool);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const readJsonSafely = async <T = any>(response: Response): Promise<T> => {
@@ -1230,8 +1420,18 @@ export default function App() {
   const prepareMaterialPayloads = async (files: CohortMaterial[]) => {
     const payloads = [];
     let usedBinaryBase64Chars = 0;
+    let inlinePdfCount = 0;
+    let inlineImageCount = 0;
 
-    for (const file of files.slice(0, 6)) {
+    // Prioritize readable files (PDF, real binary/data-URL images, or valid text) before legacy corrupted text records
+    const prioritized = [...files].sort((a, b) => {
+      const aCorrupted = isCorruptedBinaryText(a.content) && !a.pdfUrl && a.fileType !== 'pdf';
+      const bCorrupted = isCorruptedBinaryText(b.content) && !b.pdfUrl && b.fileType !== 'pdf';
+      if (aCorrupted !== bCorrupted) return aCorrupted ? 1 : -1;
+      return b.createdAtMs - a.createdAtMs;
+    });
+
+    for (const file of prioritized.slice(0, 20)) {
       let pdfBase64: string | undefined;
       let imageBase64: string | undefined;
       let imageMimeType: string | undefined;
@@ -1240,11 +1440,15 @@ export default function App() {
       if (file.fileType === 'pdf') {
         const bytes = await resolvePdfBytes(file.pdfUrl, file.id);
         if (bytes && bytes.length > 0) {
-          if (canIncludePdfBase64InRequest(bytes.length, usedBinaryBase64Chars)) {
+          if (
+            inlinePdfCount < 3 &&
+            canIncludePdfBase64InRequest(bytes.length, usedBinaryBase64Chars)
+          ) {
             pdfBase64 = uint8ToBase64(bytes);
             usedBinaryBase64Chars += estimateBase64Length(bytes.length);
+            inlinePdfCount += 1;
           } else {
-            const clientText = await extractPdfTextClientSide(bytes, 12000);
+            const clientText = await extractPdfTextClientSide(bytes, 10000);
             if (clientText) {
               extractedContent = clientText;
             }
@@ -1258,10 +1462,14 @@ export default function App() {
             detectImageMimeFromFileName(file.fileName) ??
             'image/jpeg';
           const prepared = await compressImageBytesForAi(rawBytes, detectedMime, 1800, 900_000);
-          if (canIncludePdfBase64InRequest(prepared.bytes.length, usedBinaryBase64Chars)) {
+          if (
+            inlineImageCount < 6 &&
+            canIncludePdfBase64InRequest(prepared.bytes.length, usedBinaryBase64Chars)
+          ) {
             imageBase64 = uint8ToBase64(prepared.bytes);
             imageMimeType = prepared.mimeType;
             usedBinaryBase64Chars += estimateBase64Length(prepared.bytes.length);
+            inlineImageCount += 1;
           }
         }
       }
@@ -1283,8 +1491,10 @@ export default function App() {
     return payloads;
   };
 
-  const handleGenerateMindMap = async () => {
-    if (mindMapSourceSelection.sourceKind === 'none' || mindMapSourceSelection.files.length === 0) {
+  const handleGenerateMindMap = async (selectedFiles?: CohortMaterial[]) => {
+    const targetFiles =
+      selectedFiles && selectedFiles.length > 0 ? selectedFiles : mindMapSourceSelection.files;
+    if (mindMapSourceSelection.sourceKind === 'none' || targetFiles.length === 0) {
       setAiErrors((prev) => ({ ...prev, mindmap: dict.mindMapEmptyTitle }));
       return;
     }
@@ -1292,7 +1502,7 @@ export default function App() {
     setAiLoading((prev) => ({ ...prev, mindmap: true }));
     setAiErrors((prev) => ({ ...prev, mindmap: null }));
     try {
-      const payloads = await prepareMaterialPayloads(mindMapSourceSelection.files);
+      const payloads = await prepareMaterialPayloads(targetFiles);
       const response = await fetch('/api/ai/mindmap', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1327,8 +1537,13 @@ export default function App() {
     }
   };
 
-  const handleGenerateFlashcards = async () => {
-    if (flashcardSourceFiles.length === 0) {
+  const handleGenerateFlashcards = async (
+    selectedFiles?: CohortMaterial[],
+    count = 6
+  ) => {
+    const targetFiles =
+      selectedFiles && selectedFiles.length > 0 ? selectedFiles : flashcardSourceFiles;
+    if (targetFiles.length === 0) {
       setAiErrors((prev) => ({ ...prev, flashcards: dict.flashcardsEmptyTitle }));
       return;
     }
@@ -1336,13 +1551,16 @@ export default function App() {
     setAiLoading((prev) => ({ ...prev, flashcards: true }));
     setAiErrors((prev) => ({ ...prev, flashcards: null }));
     try {
-      const payloads = await prepareMaterialPayloads(flashcardSourceFiles);
+      const payloads = await prepareMaterialPayloads(targetFiles);
+      const existingFronts = activeFlashcards.map((c) => c.frontFr).slice(0, 15);
       const response = await fetch('/api/ai/flashcards', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           moduleTitleFr: activeModule.titleFr,
           materials: payloads,
+          count,
+          existingFronts,
         }),
       });
       const data = await readJsonSafely(response);
@@ -1368,8 +1586,14 @@ export default function App() {
     }
   };
 
-  const handleGenerateChallenge = async (mode: 'fill_blanks' | 'bug_fix') => {
-    if (testMeSourceFiles.length === 0) {
+  const handleGenerateChallenge = async (
+    mode: 'fill_blanks' | 'bug_fix',
+    selectedFiles?: CohortMaterial[],
+    count = 4
+  ) => {
+    const targetFiles =
+      selectedFiles && selectedFiles.length > 0 ? selectedFiles : testMeSourceFiles;
+    if (targetFiles.length === 0) {
       setAiErrors((prev) => ({ ...prev, challenges: dict.testMeEmptyTitle }));
       return;
     }
@@ -1377,7 +1601,12 @@ export default function App() {
     setAiLoading((prev) => ({ ...prev, challenges: true }));
     setAiErrors((prev) => ({ ...prev, challenges: null }));
     try {
-      const payloads = await prepareMaterialPayloads(testMeSourceFiles);
+      const payloads = await prepareMaterialPayloads(targetFiles);
+      const existingPrompts = activeChallenges
+        .filter((c) => c.kind === mode)
+        .map((c) => c.promptFr)
+        .slice(0, 16);
+
       const response = await fetch('/api/ai/challenges', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1387,14 +1616,26 @@ export default function App() {
           programmingLang: activeModule.programmingLang,
           materials: payloads,
           mode,
+          count,
+          existingPrompts,
         }),
       });
       const data = await readJsonSafely(response);
-      if (!response.ok || !data.challenge) {
+      const incomingList: CodeChallenge[] = Array.isArray(data.challenges)
+        ? (data.challenges as CodeChallenge[])
+        : data.challenge
+        ? [data.challenge as CodeChallenge]
+        : [];
+      if (!response.ok || incomingList.length === 0) {
         throw new Error(data.error || 'Failed to generate challenge');
       }
+      const sourceIds = targetFiles.map((file) => file.id);
+      const stampedBatch: CodeChallenge[] = incomingList.map((item) => ({
+        ...item,
+        sourceMaterialIds: sourceIds,
+      }));
       setExtraChallenges((prev) => {
-        const next = [data.challenge as CodeChallenge, ...prev];
+        const next = [...stampedBatch, ...prev];
         try {
           localStorage.setItem(LOCAL_CHALLENGES_KEY, JSON.stringify(next));
         } catch {
@@ -1632,9 +1873,12 @@ export default function App() {
   const handleGeneratePodcast = async (
     engine: PodcastEngine,
     focusPrompt: string,
-    language: PodcastLang
+    language: PodcastLang,
+    selectedFiles?: CohortMaterial[]
   ) => {
-    if (podcastSourceFiles.length === 0) {
+    const targetFiles =
+      selectedFiles && selectedFiles.length > 0 ? selectedFiles : podcastSourceFiles;
+    if (targetFiles.length === 0) {
       setAiErrors((prev) => ({
         ...prev,
         podcast: dict.podcastEmptyTitle,
@@ -1646,7 +1890,7 @@ export default function App() {
     setAiLoading((prev) => ({ ...prev, podcast: true }));
     setAiErrors((prev) => ({ ...prev, podcast: null, podcastCode: null }));
     try {
-      const payloads = await prepareMaterialPayloads(podcastSourceFiles);
+      const payloads = await prepareMaterialPayloads(targetFiles);
       const response = await fetch('/api/ai/podcast', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1693,6 +1937,38 @@ export default function App() {
     } finally {
       setAiLoading((prev) => ({ ...prev, podcast: false }));
     }
+  };
+
+  const handleAskPodcastQuestion = async (
+    episode: PodcastEpisode,
+    question: string,
+    spokenLang: PodcastLang,
+    selectedFiles: CohortMaterial[]
+  ): Promise<PodcastQaItem | null> => {
+    const targetFiles =
+      selectedFiles && selectedFiles.length > 0 ? selectedFiles : podcastSourceFiles;
+    const payloads = await prepareMaterialPayloads(targetFiles.slice(0, 6));
+    const response = await fetch('/api/ai/podcast-ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        moduleId: activeModule.id,
+        moduleTitleFr: activeModule.titleFr,
+        question,
+        language: spokenLang,
+        episodeContext: {
+          titleFr: episode.titleFr,
+          overviewFr: episode.overviewFr,
+          turns: episode.turns.slice(0, 6),
+        },
+        materials: payloads,
+      }),
+    });
+    const data = await readJsonSafely(response);
+    if (!response.ok || !data.answer) {
+      throw new Error(data.error || 'Failed to answer question');
+    }
+    return data.answer as PodcastQaItem;
   };
 
   return (
@@ -2081,21 +2357,55 @@ export default function App() {
                   <button
                     type="button"
                     onClick={navigateHome}
-                    className="inline-flex items-center gap-2 text-sm font-bold text-blue-600 hover:text-blue-700 bg-blue-50/80 hover:bg-blue-100/80 px-4 py-2 rounded-full transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 text-sm font-bold text-blue-600 hover:text-blue-700 bg-blue-50/80 hover:bg-blue-100/80 px-4 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
                     <span>{dict.backToHome}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => openStudyPage('podcast')}
-                    data-testid="subject-podcast-btn"
-                    className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 px-4 py-2 rounded-full shadow-sm transition-all cursor-pointer"
-                  >
-                    <Headphones className="w-4 h-4" />
-                    <span>{dict.navPodcast}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openStudyPage('planner')}
+                      data-testid="subject-readiness-btn"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 px-3 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+                    >
+                      <Gauge className="w-3.5 h-3.5 text-blue-600" />
+                      <span>
+                        {dict.readinessScoreLabel}: {activeReadinessSummary.scorePct}%
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openSandboxWithCode()}
+                      data-testid="subject-sandbox-btn"
+                      className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Code2 className="w-4 h-4" />
+                      <span>{dict.sandboxOpenBtn}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsCheatSheetOpen(true)}
+                      data-testid="subject-cheatsheet-btn"
+                      className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3.5 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Printer className="w-4 h-4" />
+                      <span>{dict.cheatSheetBtn}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openStudyPage('podcast')}
+                      data-testid="subject-podcast-btn"
+                      className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 px-4 py-2 rounded-full shadow-sm transition-all cursor-pointer whitespace-nowrap"
+                    >
+                      <Headphones className="w-4 h-4" />
+                      <span>{dict.navPodcast}</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-3 ltr-academic text-left" dir="ltr">
@@ -2443,10 +2753,11 @@ export default function App() {
                 mindMap={activeMindMap}
                 subjectTitleFr={activeModule.titleFr}
                 sourceSelection={mindMapSourceSelection}
+                uiLang={uiLang}
                 dict={dict}
                 isGenerating={aiLoading.mindmap}
                 aiError={aiErrors.mindmap}
-                onGenerateAi={() => void handleGenerateMindMap()}
+                onGenerateAi={(selectedFiles) => void handleGenerateMindMap(selectedFiles)}
                 onOpenUpload={() => openUploadModalWithCategory('cours')}
                 onBackToSubject={() => setPageView('subject')}
               />
@@ -2462,12 +2773,16 @@ export default function App() {
                 sourceFiles={flashcardSourceFiles}
                 subjectTitleFr={activeModule.titleFr}
                 masteredCardIds={activeProgress.masteredCardIds}
+                scheduleMap={activeSrsMap}
                 uiLang={uiLang}
                 dict={dict}
                 isGenerating={aiLoading.flashcards}
                 aiError={aiErrors.flashcards}
                 onToggleMastered={handleToggleMastered}
-                onGenerateAi={() => void handleGenerateFlashcards()}
+                onRateCard={handleRateFlashcard}
+                onGenerateAi={(selectedFiles, count) =>
+                  void handleGenerateFlashcards(selectedFiles, count)
+                }
                 onOpenUpload={() => openUploadModalWithCategory('cours')}
                 onBackToSubject={() => setPageView('subject')}
               />
@@ -2488,19 +2803,24 @@ export default function App() {
                 isGenerating={aiLoading.challenges}
                 aiError={aiErrors.challenges}
                 onChallengeSolved={handleChallengeSolved}
-                onGenerateAiChallenge={(mode) => void handleGenerateChallenge(mode)}
+                onChallengeAttempt={handleChallengeAttempt}
+                onOpenSandbox={openSandboxWithCode}
+                onGenerateAiChallenge={(mode, selectedFiles, count) =>
+                  void handleGenerateChallenge(mode, selectedFiles, count)
+                }
                 onOpenUploadTd={() => openUploadModalWithCategory('td')}
                 onBackToSubject={() => setPageView('subject')}
               />
             </div>
           )}
 
-          {/* PAGE 6: STUDY PLANNER & POMODORO */}
+          {/* PAGE 6: STUDY PLANNER & POMODORO & READINESS DASHBOARD */}
           {pageView === 'planner' && (
             <StudyPlannerView
               key="planner"
               tasks={studyTasks}
               modules={ACADEMIC_MODULES}
+              readinessSummaries={allReadinessSummaries}
               defaultModuleId={activeModule.id}
               prefilledTitle={plannerPrefillTitle}
               hasUploadedMaterials={allMaterials.length > 0}
@@ -2511,6 +2831,7 @@ export default function App() {
               onToggleTask={handleToggleStudyTask}
               onDeleteTask={handleDeleteStudyTask}
               onGenerateAiPlan={() => void handleGenerateAiStudyPlan()}
+              onOpenSubjectTool={openSubjectToolFromPlanner}
               onBackHome={navigateHome}
             />
           )}
@@ -2529,10 +2850,11 @@ export default function App() {
               isGeneratingAudio={aiLoading.podcastAudio}
               error={aiErrors.podcast}
               errorCode={aiErrors.podcastCode}
-              onGeneratePodcast={(engine, focus, language) =>
-                void handleGeneratePodcast(engine, focus, language)
+              onGeneratePodcast={(engine, focus, language, selectedFiles) =>
+                void handleGeneratePodcast(engine, focus, language, selectedFiles)
               }
               onGenerateAudio={(ep, spokenLang) => void handleGeneratePodcastAudio(ep, spokenLang)}
+              onAskPodcastQuestion={handleAskPodcastQuestion}
               onOpenUpload={() => openUploadModalWithCategory('cours')}
               onBackToSubject={() => setPageView('subject')}
             />
@@ -2664,7 +2986,40 @@ export default function App() {
                   </div>
                 </button>
 
-                {/* Option 5: Study Planner */}
+                {/* Option 5: Code Sandbox */}
+                <button
+                  type="button"
+                  onClick={() => openSandboxWithCode()}
+                  className="w-full flex items-center gap-3 p-2.5 rounded-xl transition-all group cursor-pointer text-start hover:bg-emerald-50/90 text-slate-800 hover:text-emerald-700"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-emerald-100/80 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                    <Code2 className="w-4 h-4" />
+                  </div>
+                  <div className="flex flex-col flex-1 text-start">
+                    <span className="text-sm font-bold leading-tight">{dict.sandboxOpenBtn}</span>
+                    <span className="text-[11px] text-slate-400">Python · SQL · JS</span>
+                  </div>
+                </button>
+
+                {/* Option 6: Printable Cheat Sheet */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFabMenuOpen(false);
+                    setIsCheatSheetOpen(true);
+                  }}
+                  className="w-full flex items-center gap-3 p-2.5 rounded-xl transition-all group cursor-pointer text-start hover:bg-blue-50/90 text-slate-800 hover:text-blue-700"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-blue-100/80 text-blue-600 group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                    <Printer className="w-4 h-4" />
+                  </div>
+                  <div className="flex flex-col flex-1 text-start">
+                    <span className="text-sm font-bold leading-tight">{dict.cheatSheetBtn}</span>
+                    <span className="text-[11px] text-slate-400">PDF · Markdown</span>
+                  </div>
+                </button>
+
+                {/* Option 7: Study Planner */}
                 <button
                   type="button"
                   onClick={() => openStudyPage('planner')}
@@ -2731,6 +3086,7 @@ export default function App() {
           setEditingMaterial(mat);
           setIsUploadOpen(true);
         }}
+        onOpenSandbox={openSandboxWithCode}
         onClose={() => {
           const closedMat = readerMaterial;
           setReaderMaterial(null);
@@ -2738,6 +3094,25 @@ export default function App() {
             setPostReadMaterial(closedMat);
           }
         }}
+      />
+
+      <CodeSandboxModal
+        isOpen={sandboxState.isOpen}
+        initialLanguage={sandboxState.language}
+        initialCode={sandboxState.code}
+        sourceLabel={sandboxState.sourceLabel}
+        dict={dict}
+        onClose={() => setSandboxState((prev) => ({ ...prev, isOpen: false }))}
+      />
+
+      <CheatSheetModal
+        isOpen={isCheatSheetOpen}
+        subject={activeModule}
+        data={activeCheatSheetData}
+        readinessPct={activeReadinessSummary.scorePct}
+        uiLang={uiLang}
+        dict={dict}
+        onClose={() => setIsCheatSheetOpen(false)}
       />
 
       <PostReadingNotesModal

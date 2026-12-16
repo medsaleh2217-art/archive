@@ -1,11 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   FilePlus2,
+  FolderOpen,
   Languages,
+  Play,
   RefreshCw,
   RotateCcw,
   Wrench,
@@ -14,11 +18,16 @@ import {
 } from 'lucide-react';
 import type { CodeChallenge, CohortMaterial, UiLang } from '../types';
 import type { UiDictionary } from '../utils/i18n';
+import { detectSandboxLanguage, type SandboxLanguage } from '../utils/codeRunner';
 import {
   evaluateCodeChallenge,
+  filterChallengesBySelectedMaterials,
   parseCodeTemplateBlanks,
   resolveChallengeTexts,
+  resolveSelectedMaterials,
+  toggleIdInList,
 } from '../utils/studyLogic';
+import { SourceMaterialSelector } from './SourceMaterialSelector';
 
 interface TestMeLabProps {
   challenges: CodeChallenge[];
@@ -30,7 +39,13 @@ interface TestMeLabProps {
   isGenerating: boolean;
   aiError: string | null;
   onChallengeSolved: (challengeId: string) => void;
-  onGenerateAiChallenge: (mode: 'fill_blanks' | 'bug_fix') => void;
+  onChallengeAttempt?: (challenge: CodeChallenge, isCorrect: boolean) => void;
+  onOpenSandbox?: (code: string, language: SandboxLanguage, sourceLabel?: string) => void;
+  onGenerateAiChallenge: (
+    mode: 'fill_blanks' | 'bug_fix',
+    selectedFiles: CohortMaterial[],
+    count: number
+  ) => void;
   onOpenUploadTd: () => void;
   onBackToSubject: () => void;
 }
@@ -108,11 +123,17 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
   isGenerating,
   aiError,
   onChallengeSolved,
+  onChallengeAttempt,
+  onOpenSandbox,
   onGenerateAiChallenge,
   onOpenUploadTd,
   onBackToSubject,
 }) => {
   const [mode, setMode] = useState<'fill_blanks' | 'bug_fix'>('fill_blanks');
+  const [selectedTdIds, setSelectedTdIds] = useState<string[]>([]);
+  const [questionCount, setQuestionCount] = useState<number>(4);
+  const [hasConfirmedSelection, setHasConfirmedSelection] = useState(false);
+  const [awaitingFreshSet, setAwaitingFreshSet] = useState(false);
   const [indexByMode, setIndexByMode] = useState<{ fill_blanks: number; bug_fix: number }>({
     fill_blanks: 0,
     bug_fix: 0,
@@ -120,8 +141,41 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
   const [blankTokens, setBlankTokens] = useState<Array<string | null>>([]);
   const [submitted, setSubmitted] = useState(false);
   const [showArabicTranslation, setShowArabicTranslation] = useState(false);
+  const prevTopChallengeIdRef = useRef<string | undefined>(challenges[0]?.id);
 
-  const filteredChallenges = challenges.filter((c) => c.kind === mode);
+  // Keep selectedTdIds synced if materials list updates (e.g. deletion)
+  useEffect(() => {
+    const validIds = new Set(tdSourceFiles.map((file) => file.id));
+    setSelectedTdIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [tdSourceFiles]);
+
+  // Focus newly generated challenge immediately at index 0
+  useEffect(() => {
+    const newest = challenges[0];
+    if (newest && newest.id !== prevTopChallengeIdRef.current) {
+      prevTopChallengeIdRef.current = newest.id;
+      setIndexByMode((prev) => ({
+        ...prev,
+        [newest.kind]: 0,
+      }));
+    } else if (!newest) {
+      prevTopChallengeIdRef.current = undefined;
+    }
+  }, [challenges]);
+
+  useEffect(() => {
+    if (!isGenerating && awaitingFreshSet) {
+      setAwaitingFreshSet(false);
+      setIndexByMode((prev) => ({ ...prev, [mode]: 0 }));
+    }
+  }, [isGenerating, awaitingFreshSet, mode]);
+
+  const activeSelectedFiles = resolveSelectedMaterials(tdSourceFiles, selectedTdIds, true);
+  const matchingSelectedChallenges = filterChallengesBySelectedMaterials(
+    challenges,
+    activeSelectedFiles
+  );
+  const filteredChallenges = matchingSelectedChallenges.filter((c) => c.kind === mode);
   const currentIdx =
     filteredChallenges.length > 0
       ? Math.min(indexByMode[mode], filteredChallenges.length - 1)
@@ -137,6 +191,39 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
     setSubmitted(false);
     setShowArabicTranslation(false);
   }, [activeChallenge?.id, mode]);
+
+  const handleToggleTdId = (id: string) => {
+    setSelectedTdIds((prev) => toggleIdInList(prev, id, tdSourceFiles.length || 100));
+  };
+
+  const handleSelectAllTds = () => {
+    setSelectedTdIds(tdSourceFiles.map((file) => file.id));
+  };
+
+  const handleClearAllTds = () => {
+    setSelectedTdIds([]);
+  };
+
+  const triggerGenerateBatch = (targetFiles: CohortMaterial[]) => {
+    setAwaitingFreshSet(true);
+    setIndexByMode((prev) => ({ ...prev, [mode]: 0 }));
+    onGenerateAiChallenge(mode, targetFiles, questionCount);
+  };
+
+  const handleConfirmTdSelection = () => {
+    const targetFiles = resolveSelectedMaterials(tdSourceFiles, selectedTdIds, true);
+    if (selectedTdIds.length === 0) {
+      setSelectedTdIds(tdSourceFiles.map((file) => file.id));
+    }
+    setHasConfirmedSelection(true);
+    triggerGenerateBatch(targetFiles);
+  };
+
+  const handleViewSavedMatching = () => {
+    setAwaitingFreshSet(false);
+    setHasConfirmedSelection(true);
+    setIndexByMode((prev) => ({ ...prev, [mode]: 0 }));
+  };
 
   const handleTokenPick = (token: string) => {
     if (submitted) return;
@@ -164,6 +251,7 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
     if (!activeChallenge) return;
     setSubmitted(true);
     const result = evaluateCodeChallenge(activeChallenge, blankTokens);
+    onChallengeAttempt?.(activeChallenge, result.isCorrect);
     if (result.isCorrect) {
       onChallengeSolved(activeChallenge.id);
     }
@@ -174,6 +262,14 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
     setIndexByMode((prev) => ({
       ...prev,
       [mode]: (currentIdx + 1) % filteredChallenges.length,
+    }));
+  };
+
+  const handlePrev = () => {
+    if (filteredChallenges.length <= 1) return;
+    setIndexByMode((prev) => ({
+      ...prev,
+      [mode]: (currentIdx - 1 + filteredChallenges.length) % filteredChallenges.length,
     }));
   };
 
@@ -360,17 +456,45 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onGenerateAiChallenge(mode)}
-            disabled={isGenerating || tdSourceFiles.length === 0}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1F2D40] border border-[#354B68] rounded-xl hover:bg-[#283952] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
-            <span>{isGenerating ? dict.testMeGenerating : dict.testMeGenerateAi}</span>
-          </button>
+          {hasConfirmedSelection && (
+            <button
+              type="button"
+              data-testid="testme-generate-ai-btn"
+              onClick={() => triggerGenerateBatch(activeSelectedFiles)}
+              disabled={isGenerating || tdSourceFiles.length === 0}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1F2D40] border border-[#354B68] rounded-xl hover:bg-[#283952] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
+              <span>{isGenerating ? dict.testMeGenerating : dict.testMeGenerateAi}</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Selected TD Scope Bar when active */}
+      {tdSourceFiles.length > 0 && hasConfirmedSelection && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[#182230] border border-[#28374B]">
+          <div className="text-xs text-slate-300 flex flex-wrap items-center gap-1.5 min-w-0">
+            <span className="font-semibold text-blue-300 shrink-0">
+              {dict.testMeSelectedTdsLabel}
+            </span>
+            <span dir="ltr" className="font-mono text-slate-100 truncate max-w-full ltr-academic">
+              {activeSelectedFiles.length === tdSourceFiles.length && tdSourceFiles.length > 2
+                ? `${dict.catAll} (${tdSourceFiles.length} TD)`
+                : activeSelectedFiles.map((file) => file.title).join(' · ')}
+            </span>
+          </div>
+          <button
+            type="button"
+            data-testid="testme-change-td-btn"
+            onClick={() => setHasConfirmedSelection(false)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-200 bg-[#1F2D40] border border-[#354B68] hover:bg-[#293B54] hover:text-white transition-colors shrink-0 cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>{dict.testMeChangeTdBtn}</span>
+          </button>
+        </div>
+      )}
 
       {aiError && (
         <div
@@ -406,38 +530,75 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
             </button>
           </div>
         </div>
-      ) : !activeChallenge ? (
+      ) : !hasConfirmedSelection ? (
+        <SourceMaterialSelector
+          files={tdSourceFiles}
+          selectedIds={selectedTdIds}
+          title={dict.testMeSelectPromptTitle}
+          subtitle={dict.testMeSelectPromptDesc}
+          confirmSelectedLabel={dict.testMeStartSelectedBtn}
+          confirmAllFallbackLabel={dict.testMeStartAllFallbackBtn}
+          generatingLabel={dict.testMeGenerating}
+          viewSavedLabel={
+            filteredChallenges.length > 0
+              ? `${dict.testMeViewSavedMatchingBtn} (${filteredChallenges.length})`
+              : undefined
+          }
+          isGenerating={isGenerating}
+          uiLang={uiLang}
+          dict={dict}
+          testIdPrefix="testme"
+          questionCount={questionCount}
+          countOptions={[2, 4, 6, 8]}
+          minCount={1}
+          maxCount={12}
+          countPromptLabel={dict.questionCountLabel}
+          countUnitLabel={dict.questionsUnit}
+          onChangeCount={setQuestionCount}
+          onToggleId={handleToggleTdId}
+          onSelectAll={handleSelectAllTds}
+          onClearAll={handleClearAllTds}
+          onConfirm={handleConfirmTdSelection}
+          onViewSaved={filteredChallenges.length > 0 ? handleViewSavedMatching : undefined}
+        />
+      ) : (awaitingFreshSet && isGenerating) || !activeChallenge ? (
         <div className="max-w-lg mx-auto py-10 text-center space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-[#1D2838] border border-[#2F4058] text-emerald-300 flex items-center justify-center mx-auto">
-            <Code2 className="w-7 h-7" />
+            {isGenerating ? (
+              <RefreshCw className="w-7 h-7 animate-spin" />
+            ) : (
+              <Code2 className="w-7 h-7" />
+            )}
           </div>
-          <h2 className="text-lg font-bold text-white">{dict.testMeReadyTitle}</h2>
+          <h2 className="text-lg font-bold text-white">
+            {isGenerating ? dict.testMeGenerating : dict.testMeReadyTitle}
+          </h2>
           <p className="text-sm text-slate-300 leading-relaxed">{dict.testMeReadyDesc}</p>
-          <div className="flex flex-wrap items-center justify-center gap-1.5" dir="ltr">
-            {tdSourceFiles.map((file) => (
-              <span
-                key={file.id}
-                className="text-[11px] font-mono text-slate-300 bg-[#1B2533] border border-[#2E3E54] px-2.5 py-1 rounded-lg ltr-academic"
-              >
-                {file.title}
-              </span>
-            ))}
+          <div className="text-xs font-mono text-slate-300 ltr-academic" dir="ltr">
+            {activeSelectedFiles.map((file) => file.title).join(' · ')}
           </div>
-          <div className="pt-2">
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
-              onClick={() => onGenerateAiChallenge(mode)}
+              onClick={() => triggerGenerateBatch(activeSelectedFiles)}
               disabled={isGenerating}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-semibold text-white bg-[#2B8AE8] hover:bg-blue-500 disabled:opacity-60 transition-colors cursor-pointer shadow-lg"
             >
               <RefreshCw className={`w-4 h-4 ${isGenerating ? 'animate-spin' : ''}`} />
               <span>{isGenerating ? dict.testMeGenerating : dict.testMeGenerateAi}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setHasConfirmedSelection(false)}
+              className="px-4 py-3 rounded-xl text-sm font-semibold text-slate-200 bg-[#1B2533] border border-[#2C3A4E] hover:bg-[#243144] transition-colors cursor-pointer"
+            >
+              {dict.testMeChangeTdBtn}
+            </button>
           </div>
         </div>
       ) : null}
 
-      {tdSourceFiles.length > 0 && activeChallenge && (
+      {tdSourceFiles.length > 0 && hasConfirmedSelection && !(awaitingFreshSet && isGenerating) && activeChallenge && (
         <motion.div
           key={activeChallenge.id}
           initial={{ opacity: 0, y: 10 }}
@@ -449,9 +610,17 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
           <div className="flex items-center gap-4">
             <div className="flex-1 bg-[#1B2533] border border-[#2C3A4E] rounded-2xl px-5 py-4 relative">
               <div className="text-[11px] text-blue-300 mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  {dict.testMeSourceLabel}{' '}
-                  <span className="ltr-academic font-semibold">{activeChallenge.sourceTdTitle}</span>
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <span>{dict.testMeSourceLabel}</span>
+                  <span dir="ltr" className="ltr-academic font-semibold text-blue-200">
+                    {activeChallenge.sourceTdTitle}
+                    {activeChallenge.topicTag ? (
+                      <span className="text-slate-300 font-normal">
+                        {' · '}
+                        {activeChallenge.topicTag}
+                      </span>
+                    ) : null}
+                  </span>
                 </span>
                 <div className="flex items-center gap-2">
                   {hasArabicText && (
@@ -472,9 +641,33 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
                       </span>
                     </button>
                   )}
-                  <span className="font-mono text-slate-400" dir="ltr">
-                    {currentIdx + 1} / {filteredChallenges.length}
-                  </span>
+                  <div className="inline-flex items-center gap-1 font-mono text-slate-300" dir="ltr">
+                    {filteredChallenges.length > 1 && (
+                      <button
+                        type="button"
+                        data-testid="testme-prev-btn"
+                        aria-label={dict.prevChallengeAria}
+                        onClick={handlePrev}
+                        className="p-1 rounded-md hover:bg-[#263549] text-slate-300 hover:text-white transition-colors cursor-pointer"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <span data-testid="testme-index-indicator" className="tabular-nums">
+                      {currentIdx + 1} / {filteredChallenges.length}
+                    </span>
+                    {filteredChallenges.length > 1 && (
+                      <button
+                        type="button"
+                        data-testid="testme-next-btn"
+                        aria-label={dict.nextChallengeAria}
+                        onClick={handleNext}
+                        className="p-1 rounded-md hover:bg-[#263549] text-slate-300 hover:text-white transition-colors cursor-pointer"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
               <p
@@ -506,13 +699,39 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
           {/* Mimo-style Dark Code Card */}
           <div className="bg-[#1D2836] border border-[#2D3C50] rounded-2xl overflow-hidden shadow-lg">
             <div
-              className="flex items-center justify-between px-4 py-2.5 border-b border-[#2A384A] text-xs font-mono text-slate-300"
+              className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#2A384A] text-xs font-mono text-slate-300"
               dir="ltr"
             >
               <span className="text-slate-400">
                 {solvedChallengeIds.includes(activeChallenge.id) ? dict.testMeSolvedStatus : ''}
               </span>
-              <span className="font-semibold text-slate-200">{activeChallenge.languageLabel}</span>
+              <div className="flex items-center gap-2.5">
+                {onOpenSandbox && (
+                  <button
+                    type="button"
+                    data-testid="testme-run-sandbox-btn"
+                    onClick={() => {
+                      const assembledCode = activeChallenge.codeTemplate.replace(
+                        /___(\d+)___/g,
+                        (_, idxStr) => {
+                          const idx = Number.parseInt(idxStr, 10) - 1;
+                          return blankTokens[idx] ?? activeChallenge.correctTokens[idx] ?? '';
+                        }
+                      );
+                      onOpenSandbox(
+                        assembledCode,
+                        detectSandboxLanguage({ moduleLang: activeChallenge.languageLabel }),
+                        activeChallenge.sourceTdTitle
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-sans font-semibold transition-colors cursor-pointer"
+                  >
+                    <Play className="w-3 h-3" />
+                    <span>{dict.sandboxRunInSandboxBtn}</span>
+                  </button>
+                )}
+                <span className="font-semibold text-slate-200">{activeChallenge.languageLabel}</span>
+              </div>
             </div>
 
             <div
