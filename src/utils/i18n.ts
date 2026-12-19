@@ -48,6 +48,7 @@ export interface UiDictionary {
   deleteConfirmAction: string;
   deleteDeleting: string;
   deleteError: string;
+  deleteAdminOnlyError: string;
   noMaterialsTitle: string;
   noMaterialsDesc: string;
   resetFilters: string;
@@ -234,16 +235,15 @@ export interface UiDictionary {
   authResetSent: string;
   authSubmitSignIn: string;
   authSubmitSignUp: string;
-  authVerifyTitle: string;
-  authVerifyDesc: string;
-  authVerifyResend: string;
-  authVerifyRefresh: string;
-  authVerifyResentSuccess: string;
   authErrorEmailDisabled: string;
   authErrorInvalidCreds: string;
   authErrorEmailInUse: string;
   authErrorWeakPassword: string;
   authErrorPopupClosed: string;
+  profileMenuAria: string;
+  profileLanguageLabel: string;
+  profileResultsTitle: string;
+  profileResultsSubtitle: string;
   adminBadge: string;
   adminPanelBtn: string;
   adminPanelTitle: string;
@@ -344,6 +344,62 @@ export interface UiDictionary {
   cheatSheetChallengesHeading: string;
   cheatSheetMindMapHeading: string;
   cheatSheetEmptyHint: string;
+  pwaInstallBtn: string;
+  pwaInstalledBadge: string;
+  pwaIosTitle: string;
+  pwaIosSubtitle: string;
+  pwaIosStep1: string;
+  pwaIosStep2: string;
+  pwaIosGotIt: string;
+  pwaOfflineBanner: string;
+  pomodoroPresetCustomLabel: string;
+  pomodoroMinutesUnit: string;
+  pomodoroHourUnit: string;
+  pomodoroTestSoundBtn: string;
+  pomodoroSoundOnLabel: string;
+  pomodoroSoundMutedLabel: string;
+  pomodoroTimeUpTitle: string;
+  pomodoroTimeUpDesc: string;
+  pomodoroDismissAlarmBtn: string;
+  plannerTargetTypeLabel: string;
+  plannerTargetGeneral: string;
+  plannerTargetMaterial: string;
+  plannerTargetTd: string;
+  plannerTargetFlashcards: string;
+  plannerTargetFileLabel: string;
+  plannerTargetNoFiles: string;
+  plannerNotifyToggleLabel: string;
+  plannerNotifyBannerTitle: string;
+  plannerNotifyEnableBtn: string;
+  plannerNotifyTestBtn: string;
+  plannerNotifyGrantedBadge: string;
+  plannerNotifyDeniedHint: string;
+  plannerNotifyUnsupportedHint: string;
+  plannerOpenLinkedTargetBtn: string;
+  plannerDismissReminderBtn: string;
+  testMeModeMcq: string;
+  testMeMcqChooseFormulaHint: string;
+  testMeMcqChooseMeaningHint: string;
+  raStudioBtn: string;
+  raStudioSub: string;
+  raStudioTitle: string;
+  raStudioSubtitle: string;
+  raExclusiveBadge: string;
+  raTabLearn: string;
+  raTabExamples: string;
+  raTabPractice: string;
+  raOpenStudioFromQuizBtn: string;
+  pythonCourseBtn: string;
+  pythonCourseSub: string;
+  pythonCourseTitle: string;
+  pythonCourseSubtitle: string;
+  pythonCoursePlay: string;
+  pythonCoursePause: string;
+  pythonCourseReplay: string;
+  pythonCourseAutoAdvance: string;
+  pythonCourseSpeed: string;
+  pythonCourseTrySandboxBtn: string;
+  pythonCourseOpenFromQuizBtn: string;
 }
 
 const AR_DICT: UiDictionary = {
@@ -394,6 +450,7 @@ const AR_DICT: UiDictionary = {
   deleteConfirmAction: 'حذف الملف',
   deleteDeleting: 'جاري الحذف...',
   deleteError: 'تعذر حذف الملف، يرجى المحاولة مرة أخرى.',
+  deleteAdminOnlyError: 'فقط مدير الموقع يمكنه حذف الملفات.',
   noMaterialsTitle: 'لا توجد ملفات مطابقة لهذا البحث',
   noMaterialsDesc: 'جرّب تغيير التصنيف أو سنة الدفعة، أو أضف ملفاً جديداً لهذه المادة.',
   resetFilters: 'إعادة ضبط الفلاتر',
@@ -580,16 +637,15 @@ const AR_DICT: UiDictionary = {
   authResetSent: 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.',
   authSubmitSignIn: 'دخول بالبريد الإلكتروني',
   authSubmitSignUp: 'إنشاء الحساب',
-  authVerifyTitle: 'تأكيد البريد الإلكتروني مطلوب',
-  authVerifyDesc: 'تم إرسال رابط التفعيل إلى بريدك الإلكتروني. اضغط على الرابط ثم اضغط «تحقق الآن» للمتابعة، أو ادخل بحساب جوجل للتفعيل الفوري.',
-  authVerifyResend: 'إعادة إرسال رابط التفعيل',
-  authVerifyRefresh: 'تحقق الآن',
-  authVerifyResentSuccess: 'تم إعادة إرسال رابط التفعيل بنجاح.',
   authErrorEmailDisabled: 'تسجيل الدخول بالبريد الإلكتروني وكلمة المرور غير مفعّل بعد في Firebase Authentication — فعّله من لوحة Firebase أو استخدم جوجل الآن.',
   authErrorInvalidCreds: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
   authErrorEmailInUse: 'هذا البريد الإلكتروني مسجل مسبقاً. جرّب تسجيل الدخول.',
   authErrorWeakPassword: 'كلمة المرور ضعيفة جداً (يجب أن تكون 6 أحرف على الأقل).',
   authErrorPopupClosed: 'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.',
+  profileMenuAria: 'الملف الشخصي والإعدادات',
+  profileLanguageLabel: 'اللغة',
+  profileResultsTitle: 'رابط النتائج وأماكن الامتحانات',
+  profileResultsSubtitle: 'معرفة نتائج الكلية وقاعة الاختبار',
   adminBadge: 'مدير الموقع',
   adminPanelBtn: 'لوحة الإدارة',
   adminPanelTitle: 'لوحة إدارة المنصة واعتماد الملفات',
@@ -690,6 +746,62 @@ const AR_DICT: UiDictionary = {
   cheatSheetChallengesHeading: 'أنماط الكود والأخطاء الشائعة',
   cheatSheetMindMapHeading: 'هيكل مفاهيم المادة',
   cheatSheetEmptyHint: 'أضف ملخصات أو بطاقات أو اختبر نفسك في هذه المادة لتتجمع تلقائياً هنا.',
+  pwaInstallBtn: 'تثبيت التطبيق',
+  pwaInstalledBadge: 'مثبّت كتطبيق',
+  pwaIosTitle: 'تثبيت تطبيق DA2I Archive',
+  pwaIosSubtitle: 'ثبّت المنصة على شاشة هاتفك الرئيسية للوصول السريع مثل التطبيقات.',
+  pwaIosStep1: 'اضغط على أيقونة المشاركة (Share) في شريط المتصفح السفلي.',
+  pwaIosStep2: 'اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen) ثم اضغط إضافة.',
+  pwaIosGotIt: 'فهمت',
+  pwaOfflineBanner: 'أنت تتصفح الآن بدون اتصال بالإنترنت — البيانات المحفوظة محلياً متاحة.',
+  pomodoroPresetCustomLabel: 'مخصص',
+  pomodoroMinutesUnit: 'د',
+  pomodoroHourUnit: 'ساعة',
+  pomodoroTestSoundBtn: 'تجربة الرنين',
+  pomodoroSoundOnLabel: 'الصوت مفعّل',
+  pomodoroSoundMutedLabel: 'مكتوم',
+  pomodoroTimeUpTitle: 'انتهى وقت جلسة التركيز!',
+  pomodoroTimeUpDesc: 'أحسنت! يمكنك أخذ استراحة قصيرة أو بدء جلسة مراجعة جديدة.',
+  pomodoroDismissAlarmBtn: 'إيقاف الرنين',
+  plannerTargetTypeLabel: 'ما الذي تريد مراجعته؟',
+  plannerTargetGeneral: 'مهمة عامة',
+  plannerTargetMaterial: 'ملف محدد',
+  plannerTargetTd: 'تمرين TD محدد',
+  plannerTargetFlashcards: 'بطاقات المراجعة',
+  plannerTargetFileLabel: 'اختر الملف أو الـ TD المستهدف',
+  plannerTargetNoFiles: 'لا توجد ملفات مطابقة في هذه المادة بعد',
+  plannerNotifyToggleLabel: 'إرسال إشعار على شاشة الجهاز عند حلول الوقت',
+  plannerNotifyBannerTitle: 'إشعارات المراجعة على شاشة الجهاز',
+  plannerNotifyEnableBtn: 'تفعيل إشعارات الجهاز',
+  plannerNotifyTestBtn: 'تجربة إشعار الآن',
+  plannerNotifyGrantedBadge: 'الإشعارات مفعّلة على هذا الجهاز',
+  plannerNotifyDeniedHint: 'الإشعارات محظورة من إعدادات المتصفح لهذه الصفحة — فعّلها من أيقونة القفل بجانب الرابط، وستظل التنبيهات الصوتية تعمل داخل الموقع.',
+  plannerNotifyUnsupportedHint: 'هذا المتصفح لا يدعم إشعارات النظام؛ ستظهر التنبيهات الصوتية والمرئية داخل المنصة.',
+  plannerOpenLinkedTargetBtn: 'افتح للمراجعة الآن',
+  plannerDismissReminderBtn: 'تم',
+  testMeModeMcq: 'اختيار من متعدد (QCM)',
+  testMeMcqChooseFormulaHint: 'اختر عبارة الجبر العلائقي أو الصيغة الصحيحة المطابقة للسؤال:',
+  testMeMcqChooseMeaningHint: 'أي سؤال أو معنى تمثّله العبارة المعروضة؟',
+  raStudioBtn: 'الجبر العلائقي',
+  raStudioSub: 'ميزة خاصة بـ Bases de données لتعلّم الكتابة خطوة بخطوة',
+  raStudioTitle: 'مختبر تعلّم الجبر العلائقي',
+  raStudioSubtitle: 'تعلّم كتابة عبارات الجبر العلائقي من الداخل إلى الخارج بخطوات بسيطة، مع أمثلة محلولة ومحرر تفاعلي يعرض الصيغة رياضياً فوراً.',
+  raExclusiveBadge: 'خاص بمادة Base de données فقط',
+  raTabLearn: 'طريقة الكتابة بسهولة',
+  raTabExamples: 'أمثلة محلولة',
+  raTabPractice: 'طبّق بنفسك',
+  raOpenStudioFromQuizBtn: 'تعلّم طريقة الكتابة خطوة بخطوة',
+  pythonCourseBtn: 'كورس بايثون التفاعلي',
+  pythonCourseSub: 'ميزة خاصة بـ Python لتعلّم جميع الأساسيات بالرسوم المتحركة',
+  pythonCourseTitle: 'كورس بايثون التفاعلي بالرسوم المتحركة',
+  pythonCourseSubtitle: 'شاهد كيف تتحرك القوائم والنصوص والقواميس والحلقات والدوال داخل الذاكرة خطوةً بخطوة لتسريع الفهم والمراجعة قبل الامتحان.',
+  pythonCoursePlay: 'تشغيل',
+  pythonCoursePause: 'إيقاف',
+  pythonCourseReplay: 'إعادة',
+  pythonCourseAutoAdvance: 'انتقال تلقائي',
+  pythonCourseSpeed: 'السرعة',
+  pythonCourseTrySandboxBtn: 'جرّب الكود مباشرة',
+  pythonCourseOpenFromQuizBtn: 'افتح كورس بايثون التفاعلي',
 };
 
 const FR_DICT: UiDictionary = {
@@ -740,6 +852,7 @@ const FR_DICT: UiDictionary = {
   deleteConfirmAction: 'Supprimer le fichier',
   deleteDeleting: 'Suppression...',
   deleteError: 'Impossible de supprimer le fichier. Veuillez réessayer.',
+  deleteAdminOnlyError: 'Seul l’administrateur peut supprimer un fichier.',
   noMaterialsTitle: 'Aucun document trouvé',
   noMaterialsDesc: 'Modifiez les filtres de catégorie ou de promotion, ou ajoutez un nouveau fichier.',
   resetFilters: 'Réinitialiser',
@@ -926,16 +1039,15 @@ const FR_DICT: UiDictionary = {
   authResetSent: 'Un lien de réinitialisation a été envoyé à votre adresse e-mail.',
   authSubmitSignIn: 'Se connecter par e-mail',
   authSubmitSignUp: 'Créer le compte',
-  authVerifyTitle: 'Vérification de l’e-mail requise',
-  authVerifyDesc: 'Un lien de validation a été envoyé dans votre boîte mail. Ouvrez-le puis cliquez sur « Vérifier maintenant », ou connectez-vous avec Google.',
-  authVerifyResend: 'Renvoyer le lien',
-  authVerifyRefresh: 'Vérifier maintenant',
-  authVerifyResentSuccess: 'E-mail de vérification renvoyé.',
   authErrorEmailDisabled: 'La connexion par e-mail/mot de passe n’est pas encore activée dans la console Firebase Authentication. Activez-la ou utilisez Google.',
   authErrorInvalidCreds: 'E-mail ou mot de passe incorrect.',
   authErrorEmailInUse: 'Cette adresse e-mail est déjà utilisée. Essayez de vous connecter.',
   authErrorWeakPassword: 'Mot de passe trop court (6 caractères minimum).',
   authErrorPopupClosed: 'La fenêtre de connexion a été fermée avant la fin.',
+  profileMenuAria: 'Profil et paramètres',
+  profileLanguageLabel: 'Langue',
+  profileResultsTitle: 'Lien des résultats & examens',
+  profileResultsSubtitle: 'Consulter les notes et salles d’examen',
   adminBadge: 'Administrateur',
   adminPanelBtn: 'Administration',
   adminPanelTitle: 'Panneau d’administration & Modération',
@@ -1036,6 +1148,62 @@ const FR_DICT: UiDictionary = {
   cheatSheetChallengesHeading: 'Modèles de code & erreurs fréquentes',
   cheatSheetMindMapHeading: 'Synthèse des concepts',
   cheatSheetEmptyHint: 'Ajoutez des notes, générez des cartes ou lancez un défi pour alimenter cette fiche.',
+  pwaInstallBtn: 'Installer l’app',
+  pwaInstalledBadge: 'Installée (PWA)',
+  pwaIosTitle: 'Installer DA2I Archive',
+  pwaIosSubtitle: 'Ajoutez la plateforme à votre écran d’accueil comme une application native.',
+  pwaIosStep1: 'Appuyez sur le bouton Partager dans la barre de votre navigateur.',
+  pwaIosStep2: 'Sélectionnez « Sur l’écran d’accueil » puis confirmez.',
+  pwaIosGotIt: 'Compris',
+  pwaOfflineBanner: 'Mode hors ligne — vos données enregistrées localement restent accessibles.',
+  pomodoroPresetCustomLabel: 'Perso',
+  pomodoroMinutesUnit: 'min',
+  pomodoroHourUnit: '1 heure',
+  pomodoroTestSoundBtn: 'Tester la sonnerie',
+  pomodoroSoundOnLabel: 'Son activé',
+  pomodoroSoundMutedLabel: 'Muet',
+  pomodoroTimeUpTitle: 'Temps de concentration écoulé !',
+  pomodoroTimeUpDesc: 'Bravo ! Accordez-vous une courte pause ou lancez une nouvelle session.',
+  pomodoroDismissAlarmBtn: 'Arrêter l’alarme',
+  plannerTargetTypeLabel: 'Élément à réviser',
+  plannerTargetGeneral: 'Tâche générale',
+  plannerTargetMaterial: 'Fichier précis',
+  plannerTargetTd: 'TD précis',
+  plannerTargetFlashcards: 'Flashcards',
+  plannerTargetFileLabel: 'Choisir le fichier ou TD ciblé',
+  plannerTargetNoFiles: 'Aucun fichier correspondant dans cette matière',
+  plannerNotifyToggleLabel: 'Notifier sur l’écran de l’appareil à l’heure prévue',
+  plannerNotifyBannerTitle: 'Notifications de révision sur l’appareil',
+  plannerNotifyEnableBtn: 'Activer les notifications',
+  plannerNotifyTestBtn: 'Tester une notification',
+  plannerNotifyGrantedBadge: 'Notifications activées sur cet appareil',
+  plannerNotifyDeniedHint: 'Notifications bloquées dans les réglages du navigateur — réactivez-les depuis le cadenas de l’URL. Les alertes sonores dans l’app restent actives.',
+  plannerNotifyUnsupportedHint: 'Notifications système indisponibles sur ce navigateur ; les rappels audio et visuels restent actifs dans l’app.',
+  plannerOpenLinkedTargetBtn: 'Ouvrir pour réviser',
+  plannerDismissReminderBtn: 'OK',
+  testMeModeMcq: 'QCM (choix multiples)',
+  testMeMcqChooseFormulaHint: 'Choisissez la formule ou expression d’algèbre relationnelle correcte :',
+  testMeMcqChooseMeaningHint: 'À quelle question correspond l’expression affichée ?',
+  raStudioBtn: 'Algèbre relationnelle',
+  raStudioSub: 'Exclusif Bases de données : apprendre la notation pas à pas',
+  raStudioTitle: 'Atelier d’algèbre relationnelle',
+  raStudioSubtitle: 'Apprenez à construire facilement les expressions de l’intérieur vers l’extérieur avec des exemples résolus et un éditeur mathématique en direct.',
+  raExclusiveBadge: 'Exclusif Base de données',
+  raTabLearn: 'Méthode pas à pas',
+  raTabExamples: 'Exemples résolus',
+  raTabPractice: 'Pratique interactive',
+  raOpenStudioFromQuizBtn: 'Apprendre la méthode pas à pas',
+  pythonCourseBtn: 'Cours Python animé',
+  pythonCourseSub: 'Exclusif Python : apprendre toutes les notions par animation',
+  pythonCourseTitle: 'Cours Python interactif et animé',
+  pythonCourseSubtitle: 'Visualisez en direct l’évolution des listes, chaînes, dictionnaires, boucles et fonctions en mémoire pour apprendre rapidement.',
+  pythonCoursePlay: 'Lire',
+  pythonCoursePause: 'Pause',
+  pythonCourseReplay: 'Rejouer',
+  pythonCourseAutoAdvance: 'Auto-suite',
+  pythonCourseSpeed: 'Vitesse',
+  pythonCourseTrySandboxBtn: 'Tester dans le sandbox',
+  pythonCourseOpenFromQuizBtn: 'Ouvrir le cours Python animé',
 };
 
 export function getUiDict(lang: UiLang): UiDictionary {

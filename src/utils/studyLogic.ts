@@ -494,6 +494,10 @@ export function canManageMaterial(
   return getEffectiveMaterialStatus(material) !== 'approved';
 }
 
+export function canDeleteMaterial(viewerIsAdmin: boolean): boolean {
+  return viewerIsAdmin === true;
+}
+
 export function partitionMaterialsByStatus(materials: CohortMaterial[]): {
   pending: CohortMaterial[];
   approved: CohortMaterial[];
@@ -1191,6 +1195,128 @@ export function buildModuleCheatSheetData(params: {
     mindMap,
   };
 }
+
+export const FOCUS_TIMER_PRESETS_MINUTES = [20, 25, 30, 45, 60] as const;
+
+export function clampFocusDurationMinutes(
+  raw: unknown,
+  min = 1,
+  max = 180,
+  fallback = 25
+): number {
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(num)) return fallback;
+  const rounded = Math.round(num);
+  return Math.min(max, Math.max(min, rounded));
+}
+
+export function parseTaskScheduledTimestampMs(
+  dueDate: string,
+  dueTime?: string
+): number | null {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dueDate.trim());
+  const cleanTime = sanitizeScheduleTime(dueTime);
+  if (!dateMatch || !cleanTime) return null;
+
+  const year = Number.parseInt(dateMatch[1], 10);
+  const month = Number.parseInt(dateMatch[2], 10);
+  const day = Number.parseInt(dateMatch[3], 10);
+  const [hourStr, minStr] = cleanTime.split(':');
+  const hour = Number.parseInt(hourStr, 10);
+  const minute = Number.parseInt(minStr, 10);
+
+  const d = new Date(year, month - 1, day, hour, minute, 0, 0);
+  if (
+    d.getFullYear() !== year ||
+    d.getMonth() !== month - 1 ||
+    d.getDate() !== day
+  ) {
+    return null;
+  }
+  return d.getTime();
+}
+
+export function findDueUnnotifiedTasks(
+  tasks: StudyTaskItem[],
+  notifiedTaskIds: Iterable<string>,
+  nowMs = Date.now(),
+  lookbackMs = 12 * 60 * 60 * 1000
+): StudyTaskItem[] {
+  const notifiedSet = new Set(notifiedTaskIds);
+  const due: StudyTaskItem[] = [];
+
+  for (const task of tasks) {
+    if (task.completed) continue;
+    if (task.notifyOnDevice === false) continue;
+    if (notifiedSet.has(task.id)) continue;
+    const scheduledMs = parseTaskScheduledTimestampMs(task.dueDate, task.dueTime);
+    if (scheduledMs === null) continue;
+    const deltaMs = nowMs - scheduledMs;
+    if (deltaMs >= 0 && deltaMs <= lookbackMs) {
+      due.push(task);
+    }
+  }
+
+  return sortStudyTasks(due);
+}
+
+export function buildScheduledTaskNotification(
+  task: StudyTaskItem,
+  moduleTitle: string,
+  lang: 'ar' | 'fr'
+): { title: string; body: string } {
+  const targetName = task.targetMaterialTitle?.trim() || task.title.trim();
+  const timeSuffix = task.dueTime ? ` (${task.dueTime})` : '';
+
+  if (lang === 'ar') {
+    switch (task.targetType) {
+      case 'td':
+        return {
+          title: `حان وقت مراجعة الـ TD: ${targetName}`,
+          body: `${moduleTitle}${timeSuffix} — ${task.title}`,
+        };
+      case 'material':
+        return {
+          title: `حان وقت مراجعة الملف: ${targetName}`,
+          body: `${moduleTitle}${timeSuffix} — ${task.title}`,
+        };
+      case 'flashcards':
+        return {
+          title: `حان وقت مراجعة بطاقات: ${moduleTitle}`,
+          body: `${task.title}${timeSuffix}`,
+        };
+      default:
+        return {
+          title: `حان وقت المهمة: ${task.title}`,
+          body: `${moduleTitle}${timeSuffix}`,
+        };
+    }
+  }
+
+  switch (task.targetType) {
+    case 'td':
+      return {
+        title: `Rappel TD : ${targetName}`,
+        body: `${moduleTitle}${timeSuffix} — ${task.title}`,
+      };
+    case 'material':
+      return {
+        title: `Rappel fichier : ${targetName}`,
+        body: `${moduleTitle}${timeSuffix} — ${task.title}`,
+      };
+    case 'flashcards':
+      return {
+        title: `Rappel flashcards : ${moduleTitle}`,
+        body: `${task.title}${timeSuffix}`,
+      };
+    default:
+      return {
+        title: `Rappel d'étude : ${task.title}`,
+        body: `${moduleTitle}${timeSuffix}`,
+      };
+  }
+}
+
 
 
 

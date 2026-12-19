@@ -13,12 +13,14 @@ import {
   detectImageMimeFromBytes,
   detectImageMimeFromFileName,
   extractCleanAiErrorMessage,
+  isAdminEmail,
   isCorruptedBinaryText,
   isImageFileName,
   isMistralTierOrAccessError,
   resolvePodcastAudioPayload,
   type SupportedImageMime,
 } from './src/utils/studyLogic.ts';
+import { prepareArabicTextForSpeech } from './src/utils/arabicNarration.ts';
 
 dotenv.config();
 
@@ -446,7 +448,44 @@ export function createApiApp(): express.Express {
     res.json({ item: updated });
   });
 
-  app.delete('/api/cohort-materials/:id', (req, res) => {
+  async function verifyAdminBearerToken(authHeader: string | undefined): Promise<boolean> {
+    if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+    const idToken = authHeader.slice(7).trim();
+    if (!idToken) return false;
+    try {
+      const cfgPath = path.join(__dirname, 'firebase-applet-config.json');
+      const cfgRaw = fs.readFileSync(cfgPath, 'utf8');
+      const cfg = JSON.parse(cfgRaw) as { apiKey?: string };
+      const webApiKey = process.env.FIREBASE_WEB_API_KEY || cfg.apiKey;
+      if (!webApiKey) return false;
+
+      const lookupRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(webApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        }
+      );
+      if (!lookupRes.ok) return false;
+      const data = (await lookupRes.json()) as {
+        users?: Array<{ email?: string; emailVerified?: boolean }>;
+      };
+      const user = data.users?.[0];
+      if (!user) return false;
+      return isAdminEmail(user.email, Boolean(user.emailVerified));
+    } catch {
+      return false;
+    }
+  }
+
+  app.delete('/api/cohort-materials/:id', async (req, res) => {
+    const isAdmin = await verifyAdminBearerToken(req.headers.authorization);
+    if (!isAdmin) {
+      res.status(403).json({ error: 'Only the administrator can delete files.' });
+      return;
+    }
+
     const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
     if (!targetId || targetId.length > 128) {
       res.status(400).json({ error: 'Invalid material ID.' });
@@ -848,11 +887,14 @@ Base EVERY question and answer strictly on facts, definitions, formulas, exercis
 Coverage & Diversity Rules:
 - Scan EVERY attached document from start to finish and extract distinct ideas across ALL sections and exercises.
 - Spread the ${requestedCount} cards across DIFFERENT concepts, exercises, and documents—NEVER generate two cards that test the exact same idea with slightly reworded phrasing.${avoidBlock}
+Relational Algebra Formatting Rule (CRITICAL if the document contains Algèbre relationnelle / π / σ / ⋈):
+- Put the exact KaTeX LaTeX formula inside "formulaLatex" wrapped in \\boxed{...} using standard LaTeX commands: \\pi_{...}, \\sigma_{...}, \\bowtie_{...}, \\lor, \\land, \\neq, \\cup, \\cap, \\setminus, \\times, \\div, \\rho_{...} (for example: \\boxed{\\pi_{NomF}(\\sigma_{(VilleU='Londres'\\lor VilleU='Paris')\\land Couleur='Rouge'}((F\\bowtie_{F.NF=PUF.NF}PUF)\\bowtie_{PUF.NU=U.NU}U\\bowtie_{PUF.NP=P.NP}P))}).
 Field Rules:
-- frontFr: concise conceptual or code question in French.
+- frontFr: concise conceptual, query, or code question in French.
 - backAr: clear, accurate explanation in Arabic (keeping French CS terms).
 - backFr: clear, accurate explanation in French.
-- codeSnippet: optional short relevant code line from the document (empty string if not applicable).
+- codeSnippet: optional short relevant SQL/code line from the document (empty string if not applicable).
+- formulaLatex: optional KaTeX math formula wrapped in \\boxed{...} (empty string if not a math/algebra card).
 - sourceRef: exact source document title and section/exercise if known.`,
             },
           ],
@@ -873,6 +915,7 @@ Field Rules:
                     backAr: { type: Type.STRING },
                     backFr: { type: Type.STRING },
                     codeSnippet: { type: Type.STRING },
+                    formulaLatex: { type: Type.STRING },
                     sourceRef: { type: Type.STRING },
                   },
                   required: ['id', 'frontFr', 'backAr', 'backFr', 'sourceRef'],
@@ -927,7 +970,9 @@ Field Rules:
         return;
       }
 
-      const targetMode = mode === 'bug_fix' ? 'bug_fix' : 'fill_blanks';
+      const targetMode: 'fill_blanks' | 'bug_fix' | 'mcq' =
+        mode === 'bug_fix' ? 'bug_fix' : mode === 'mcq' ? 'mcq' : 'fill_blanks';
+      const isSqlModule = String(moduleId) === 'sql';
       const ai = getAiClient();
 
       const avoidBlock =
@@ -935,22 +980,49 @@ Field Rules:
           ? `\n- ALREADY COVERED IDEAS (DO NOT repeat, reuse, or slightly rephrase any of these):\n  * ${avoidPrompts.join('\n  * ')}`
           : '';
 
+      const raRules = isSqlModule
+        ? `\nRELATIONAL ALGEBRA SPECIAL RULE (if the attached TD covers Algèbre relationnelle / π / σ / ⋈ / projection / sélection / jointure / division):
+- Set isRelationalAlgebra: true and languageLabel: "Algèbre relationnelle".
+- Format ALL relational algebra expressions in valid KaTeX LaTeX wrapped in \\boxed{...}, using \\pi_{...}, \\sigma_{...}, \\bowtie_{...}, \\lor, \\land, \\neq, \\cup, \\cap, \\setminus, \\times, \\div, \\rho_{...} (example: \\boxed{\\pi_{NomF}(\\sigma_{(VilleU='Londres'\\lor VilleU='Paris')\\land Couleur='Rouge'}((F\\bowtie_{F.NF=PUF.NF}PUF)\\bowtie_{PUF.NU=U.NU}U\\bowtie_{PUF.NP=P.NP}P))}).
+- Keep exact parentheses around OR (\\lor) when combined with AND (\\land).`
+        : '';
+
       const diversityRules = `CRITICAL SEARCH & DIVERSITY MANDATE:
 1. First, read and inventory EVERY SINGLE EXERCISE, problem, question, and distinct technical idea across ALL pages of ALL attached TD document(s) (do NOT stop at Exercise 1).
 2. Generate EXACTLY ${requestedCount} distinct challenges covering ALL major ideas/exercises across the selected TD(s) as evenly as possible.
 3. STRICT ANTI-REPETITION RULE: NEVER take one single idea/exercise and just rephrase the prompt or swap trivial literals to make multiple questions. Every single item in the array MUST target a genuinely DIFFERENT exercise, sub-problem, query pattern, algorithm, or concept from the TD(s).
-4. Set "topicTag" on each item to identify the exact exercise and concept it covers (e.g. "Exercice 1 : Récursivité", "Exercice 2 : Jointures SQL", "Exercice 3 : Déclencheurs") so each item clearly handles a different idea from the TD.${avoidBlock}`;
+4. Set "topicTag" on each item to identify the exact exercise and concept it covers (e.g. "Exercice 1 : Récursivité", "Exercice 2 : Jointures SQL", "Exercice 3 : Division relationnelle") so each item clearly handles a different idea from the TD.${raRules}${avoidBlock}`;
 
       const promptInstructions =
-        targetMode === 'bug_fix'
+        targetMode === 'mcq'
+          ? `Create ${requestedCount} distinct Multiple-Choice (QCM) challenges strictly grounded in ALL exercises of the attached TD document(s):
+${diversityRules}
+MIX BOTH QUESTION DIRECTIONS evenly across the ${requestedCount} items:
+- Format "mcq_formula" (Question -> choose exact solution/formula):
+  * promptFr & promptAr ask a question from the TD (e.g. "Donner les noms des fournisseurs...").
+  * mcqOptions has 4 plausible options ("a","b","c","d"), each with its formula in "latex" (wrapped in \\boxed{...} for relational algebra!) or code/text in "textFr".
+  * 1 exact correct option + 3 realistic wrong distractors (e.g., missing parentheses around \\lor, wrong join key, wrong projected column, missing condition).
+- Format "mcq_meaning" (Formula/Solution shown -> choose which question it answers):
+  * latexFormula holds the exact boxed KaTeX expression (or codeTemplate holds the snippet).
+  * promptFr & promptAr ask: "À quelle question correspond l'expression suivante ?" / "أي سؤال تمثّله العبارة التالية؟"
+  * mcqOptions has 4 distinct natural-language question descriptions ("a","b","c","d") with textFr & textAr (and empty latex).
+  * 1 exact match + 3 realistic wrong interpretations.
+Also set:
+- correctOptionId: the exact id ("a", "b", "c", or "d") of the correct option.
+- correctTokens: [correctOptionId] and wordBank: ["a","b","c","d"] (for compatibility).
+- codeTemplate: same formula/code string as latexFormula (or empty string for mcq_formula).
+- explanationFr & explanationAr: clear explanation referencing the exact TD exercise.`
+          : targetMode === 'bug_fix'
           ? `Create ${requestedCount} distinct "fix the bug" slot-completion challenges that STRICTLY mirror the exact exercises, solution methods, variable/function names, and syntax present across the attached TD document(s). Do NOT invent unrelated techniques not taught in these TDs:
 ${diversityRules}
 Per-challenge rules:
+- format: "code_slots".
 - sourceTdTitle: exact title of the TD file containing this exercise.
-- topicTag: short exercise + concept label (e.g. "Ex. 2 — INNER JOIN").
-- languageLabel: "${programmingLang}".
-- buggyCode: a short broken snippet (3-8 lines in ${programmingLang}) containing a realistic mistake in that exact TD exercise's method.
+- topicTag: short exercise + concept label (e.g. "Ex. 2 — Jointure / INNER JOIN").
+- languageLabel: "${programmingLang}" (or "Algèbre relationnelle" if the exercise is relational algebra).
+- buggyCode: a short broken snippet (1-8 lines) containing a realistic mistake in that exact TD exercise's method.
 - codeTemplate: the same snippet where the buggy part(s) are replaced by 1 to 3 placeholders formatted literally as ___1___, ___2___ (and optionally ___3___).
+- latexFormula: if relational algebra, the KaTeX formula with the exact same ___1___, ___2___ placeholders so the student sees the boxed math formula live! Otherwise empty string.
 - correctTokens: exact array of tokens that fix the bug when placed in ___1___, ___2___, ...
 - wordBank: shuffled array containing all correctTokens PLUS 2 plausible distractor tokens.
 - promptFr: concise question in natural academic French matching the TD terminology (1-2 sentences, shown by default).
@@ -959,10 +1031,12 @@ Per-challenge rules:
           : `Create ${requestedCount} distinct "complete the exercise/program" slot-completion challenges that STRICTLY mirror the exact exercises, solution methods, formulas, variable/function names, and syntax present across the attached TD document(s). Do NOT invent unrelated approaches:
 ${diversityRules}
 Per-challenge rules:
+- format: "code_slots".
 - sourceTdTitle: exact title of the TD file containing this exercise.
-- topicTag: short exercise + concept label (e.g. "Ex. 3 — Agrégation GROUP BY").
-- languageLabel: "${programmingLang}".
-- codeTemplate: a short snippet (1-8 lines in ${programmingLang}) taken directly from or faithfully adapting that TD exercise, containing 1 to 3 placeholders formatted literally as ___1___, ___2___ (and optionally ___3___).
+- topicTag: short exercise + concept label (e.g. "Ex. 3 — Sélection et Projection").
+- languageLabel: "${programmingLang}" (or "Algèbre relationnelle" if the exercise is relational algebra).
+- codeTemplate: a short snippet (1-8 lines) taken directly from or faithfully adapting that TD exercise, containing 1 to 3 placeholders formatted literally as ___1___, ___2___ (and optionally ___3___).
+- latexFormula: if relational algebra, the exact KaTeX formula containing the same ___1___, ___2___ placeholders so the student completes the boxed mathematical formula! Otherwise empty string.
 - correctTokens: exact array of tokens matching the placeholders in order.
 - wordBank: shuffled array containing all correctTokens PLUS 2 plausible distractor tokens.
 - promptFr: concise question in natural academic French matching the TD terminology (1-2 sentences, shown by default).
@@ -992,6 +1066,9 @@ ${promptInstructions}`,
                   properties: {
                     sourceTdTitle: { type: Type.STRING },
                     topicTag: { type: Type.STRING },
+                    format: { type: Type.STRING },
+                    isRelationalAlgebra: { type: Type.BOOLEAN },
+                    latexFormula: { type: Type.STRING },
                     languageLabel: { type: Type.STRING },
                     promptAr: { type: Type.STRING },
                     promptFr: { type: Type.STRING },
@@ -999,6 +1076,20 @@ ${promptInstructions}`,
                     codeTemplate: { type: Type.STRING },
                     correctTokens: { type: Type.ARRAY, items: { type: Type.STRING } },
                     wordBank: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    correctOptionId: { type: Type.STRING },
+                    mcqOptions: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          id: { type: Type.STRING },
+                          textFr: { type: Type.STRING },
+                          textAr: { type: Type.STRING },
+                          latex: { type: Type.STRING },
+                        },
+                        required: ['id', 'textFr'],
+                      },
+                    },
                     explanationAr: { type: Type.STRING },
                     explanationFr: { type: Type.STRING },
                   },
@@ -1027,37 +1118,71 @@ ${promptInstructions}`,
       };
       const rawList = Array.isArray(parsed.challenges) ? parsed.challenges : [];
       const deduped = dedupeGeneratedChallenges(
-        rawList.map((item) => ({
-          sourceTdTitle: typeof item.sourceTdTitle === 'string' ? item.sourceTdTitle : 'TD',
-          topicTag: typeof item.topicTag === 'string' ? item.topicTag : undefined,
-          languageLabel:
-            typeof item.languageLabel === 'string' && item.languageLabel.trim()
-              ? item.languageLabel
-              : String(programmingLang || 'code'),
-          promptAr: typeof item.promptAr === 'string' ? item.promptAr : '',
-          promptFr: typeof item.promptFr === 'string' ? item.promptFr : '',
-          buggyCode:
-            targetMode === 'bug_fix' && typeof item.buggyCode === 'string'
-              ? item.buggyCode
-              : undefined,
-          codeTemplate: typeof item.codeTemplate === 'string' ? item.codeTemplate : '',
-          correctTokens: Array.isArray(item.correctTokens)
-            ? item.correctTokens.map((t) => String(t))
-            : [],
-          wordBank: Array.isArray(item.wordBank) ? item.wordBank.map((t) => String(t)) : [],
-          explanationAr: typeof item.explanationAr === 'string' ? item.explanationAr : '',
-          explanationFr: typeof item.explanationFr === 'string' ? item.explanationFr : '',
-        })),
+        rawList.map((item) => {
+          const rawOptions = Array.isArray(item.mcqOptions)
+            ? item.mcqOptions
+                .filter((opt: any) => opt && typeof opt.id === 'string' && typeof opt.textFr === 'string')
+                .map((opt: any) => ({
+                  id: String(opt.id),
+                  textFr: String(opt.textFr),
+                  textAr: typeof opt.textAr === 'string' ? opt.textAr : undefined,
+                  latex: typeof opt.latex === 'string' && opt.latex.trim() ? opt.latex : undefined,
+                }))
+            : undefined;
+          const inferredFormat: 'code_slots' | 'mcq_formula' | 'mcq_meaning' =
+            targetMode === 'mcq'
+              ? item.format === 'mcq_meaning'
+                ? 'mcq_meaning'
+                : 'mcq_formula'
+              : 'code_slots';
+
+          return {
+            sourceTdTitle: typeof item.sourceTdTitle === 'string' ? item.sourceTdTitle : 'TD',
+            topicTag: typeof item.topicTag === 'string' ? item.topicTag : undefined,
+            format: inferredFormat,
+            isRelationalAlgebra: Boolean(item.isRelationalAlgebra),
+            latexFormula:
+              typeof item.latexFormula === 'string' && item.latexFormula.trim()
+                ? item.latexFormula
+                : undefined,
+            mcqOptions: rawOptions && rawOptions.length >= 2 ? rawOptions : undefined,
+            correctOptionId:
+              typeof item.correctOptionId === 'string' && item.correctOptionId.trim()
+                ? item.correctOptionId.trim()
+                : rawOptions?.[0]?.id,
+            languageLabel:
+              typeof item.languageLabel === 'string' && item.languageLabel.trim()
+                ? item.languageLabel
+                : String(programmingLang || 'code'),
+            promptAr: typeof item.promptAr === 'string' ? item.promptAr : '',
+            promptFr: typeof item.promptFr === 'string' ? item.promptFr : '',
+            buggyCode:
+              targetMode === 'bug_fix' && typeof item.buggyCode === 'string'
+                ? item.buggyCode
+                : undefined,
+            codeTemplate: typeof item.codeTemplate === 'string' ? item.codeTemplate : '',
+            correctTokens: Array.isArray(item.correctTokens)
+              ? item.correctTokens.map((t) => String(t))
+              : [],
+            wordBank: Array.isArray(item.wordBank) ? item.wordBank.map((t) => String(t)) : [],
+            explanationAr: typeof item.explanationAr === 'string' ? item.explanationAr : '',
+            explanationFr: typeof item.explanationFr === 'string' ? item.explanationFr : '',
+          };
+        }),
         avoidPrompts
       );
 
       const baseTs = Date.now();
       const validChallenges = deduped
-        .filter((c) => c.correctTokens.length > 0 && c.wordBank.length > 0)
+        .filter((c) =>
+          targetMode === 'mcq'
+            ? Boolean(c.mcqOptions && c.mcqOptions.length >= 2 && c.correctOptionId)
+            : c.correctTokens.length > 0 && c.wordBank.length > 0
+        )
         .slice(0, requestedCount)
         .map((item, idx) => ({
           id: `ai-${targetMode}-${baseTs}-${idx}`,
-          kind: targetMode as 'fill_blanks' | 'bug_fix',
+          kind: targetMode,
           moduleId: String(moduleId),
           ...item,
         }));
@@ -1826,6 +1951,172 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
     } catch (error) {
       console.error('AI Podcast Audio error:', error);
       const formatted = formatAiErrorResponse(error, 'Failed to synthesize podcast audio.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // AI Route 7b: Cached Arabic/French Narration for Animated Python Course
+  let pythonNarrationCooldownUntil = 0;
+  const parseRetryDelaySeconds = (err: unknown): number => {
+    const raw = err instanceof Error ? err.message : String(err ?? '');
+    const match = raw.match(/"retryDelay"\s*:\s*"(\d+)s"/);
+    if (match) {
+      const sec = Number(match[1]);
+      if (Number.isFinite(sec) && sec > 0) return Math.min(sec, 24 * 60 * 60);
+    }
+    return 15 * 60;
+  };
+  const isQuotaExhaustedError = (err: unknown): boolean => {
+    const raw = err instanceof Error ? err.message : String(err ?? '');
+    return raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED') || raw.toLowerCase().includes('quota');
+  };
+
+  app.post('/api/ai/python-narration', async (req, res) => {
+    try {
+      const { text, lang } = req.body ?? {};
+      const rawText = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, 750) : '';
+      const useArabic = lang !== 'fr';
+      const isAlreadyPureArabic =
+        useArabic && !/[A-Za-z\[\]{}()<>\"'→←∪∩×=+|&]/.test(rawText);
+      const cleanText = useArabic
+        ? isAlreadyPureArabic
+          ? rawText
+          : prepareArabicTextForSpeech(rawText)
+        : rawText;
+      if (!cleanText) {
+        res.status(400).json({ error: 'Narration text is required.' });
+        return;
+      }
+
+      const hash = crypto
+        .createHash('sha256')
+        .update(`v2:${useArabic ? 'ar' : 'fr'}:${cleanText}`)
+        .digest('hex')
+        .slice(0, 20);
+      const audioFileName = `py_narr_v2_${hash}.wav`;
+
+      if (!IS_VERCEL) {
+        const cachedPath = path.join(UPLOADS_DIR, audioFileName);
+        if (fs.existsSync(cachedPath)) {
+          res.json({
+            audioUrl: `/api/files/audio/${audioFileName}`,
+            cached: true,
+          });
+          return;
+        }
+      }
+
+      const now = Date.now();
+      if (now < pythonNarrationCooldownUntil) {
+        const retryAfterSeconds = Math.max(60, Math.ceil((pythonNarrationCooldownUntil - now) / 1000));
+        res.json({
+          audioUrl: null,
+          fallback: 'speech_synthesis',
+          reason: 'quota_cooldown',
+          retryAfterSeconds,
+        });
+        return;
+      }
+
+      const ttsAi = getTtsAiClient();
+      const ttsModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+      let base64Audio = '';
+      let lastError: unknown = null;
+      let sawQuotaLimit = false;
+      let retryDelaySeconds = 15 * 60;
+
+      for (const modelName of ttsModels) {
+        try {
+          const ttsResponse = await ttsAi.models.generateContent({
+            model: modelName,
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: cleanText,
+                    speechMetadata: {
+                      style: useArabic
+                        ? 'Warm, smooth, calm Modern Standard Arabic (Fusha) teacher speaking clearly with gentle natural pauses and zero harshness'
+                        : 'Clear, calm, articulate French-speaking computer science instructor explaining Python step by step',
+                    },
+                  } as never,
+                ],
+              },
+            ],
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: 'Charon' },
+                },
+              },
+            } as never,
+          });
+
+          base64Audio =
+            ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data ?? '';
+          if (base64Audio) break;
+        } catch (modelErr) {
+          lastError = modelErr;
+          if (isQuotaExhaustedError(modelErr)) {
+            sawQuotaLimit = true;
+            retryDelaySeconds = Math.max(retryDelaySeconds, parseRetryDelaySeconds(modelErr));
+            continue;
+          }
+          break;
+        }
+      }
+
+      if (!base64Audio) {
+        if (sawQuotaLimit) {
+          pythonNarrationCooldownUntil = Date.now() + retryDelaySeconds * 1000;
+          res.json({
+            audioUrl: null,
+            fallback: 'speech_synthesis',
+            reason: 'quota_exhausted',
+            retryAfterSeconds: retryDelaySeconds,
+          });
+          return;
+        }
+        const formatted = formatAiErrorResponse(lastError, 'TTS model returned empty audio output.');
+        res.status(formatted.status).json({ error: formatted.message });
+        return;
+      }
+
+      const delivery = resolvePodcastAudioPayload(base64Audio, {
+        isServerless: IS_VERCEL,
+        audioFileName,
+      });
+      if (delivery.inlineDataUrl) {
+        res.json({
+          audioUrl: delivery.inlineDataUrl,
+          cached: false,
+        });
+        return;
+      }
+
+      if (!fs.existsSync(UPLOADS_DIR)) {
+        fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+      }
+      fs.writeFileSync(path.join(UPLOADS_DIR, audioFileName), Buffer.from(base64Audio, 'base64'));
+      res.json({
+        audioUrl: `/api/files/audio/${audioFileName}`,
+        cached: false,
+      });
+    } catch (error) {
+      if (isQuotaExhaustedError(error)) {
+        const retryAfterSeconds = parseRetryDelaySeconds(error);
+        pythonNarrationCooldownUntil = Date.now() + retryAfterSeconds * 1000;
+        res.json({
+          audioUrl: null,
+          fallback: 'speech_synthesis',
+          reason: 'quota_exhausted',
+          retryAfterSeconds,
+        });
+        return;
+      }
+      const formatted = formatAiErrorResponse(error, 'Failed to synthesize Arabic narration.');
       res.status(formatted.status).json({ error: formatted.message });
     }
   });

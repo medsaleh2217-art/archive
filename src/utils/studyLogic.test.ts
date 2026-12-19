@@ -4,9 +4,12 @@ import {
   ADMIN_EMAIL,
   buildMistralCandidateModels,
   buildModuleCheatSheetData,
+  buildScheduledTaskNotification,
   canIncludePdfBase64InRequest,
+  canDeleteMaterial,
   canManageMaterial,
   canViewMaterial,
+  clampFocusDurationMinutes,
   clampQuestionCount,
   computeModuleReadiness,
   computeNextCardSchedule,
@@ -27,6 +30,8 @@ import {
   filterChallengesBySelectedMaterials,
   filterMaterials,
   findActivePodcastTurnIndex,
+  findDueUnnotifiedTasks,
+  FOCUS_TIMER_PRESETS_MINUTES,
   groupModulesByCode,
   groupTasksByScheduleDay,
   isAdminEmail,
@@ -39,6 +44,7 @@ import {
   orderFlashcardsForReview,
   parseCodeTemplateBlanks,
   parseSafeJsonText,
+  parseTaskScheduledTimestampMs,
   partitionMaterialsByStatus,
   recordChallengeAttempt,
   removeMaterialById,
@@ -461,6 +467,8 @@ test('canViewMaterial and canManageMaterial enforce moderation visibility and pe
   assert.equal(canManageMaterial(pendingStudent, 'u1', false), true);
   assert.equal(canManageMaterial(pendingStudent, 'u2', false), false);
   assert.equal(canManageMaterial(approvedCohort, 'adminUid', true), true);
+  assert.equal(canDeleteMaterial(false), false);
+  assert.equal(canDeleteMaterial(true), true);
 });
 
 test('partitionMaterialsByStatus groups pending, approved, and rejected submissions cleanly', () => {
@@ -917,6 +925,76 @@ test('buildModuleCheatSheetData prioritizes hard cards and mistake challenges fi
   assert.equal(sheet.keyChallenges[0].challenge.id, 'err');
   assert.equal(sheet.keyChallenges[0].isMistake, true);
 });
+
+test('FOCUS_TIMER_PRESETS_MINUTES includes 20, 25, 30, 45, 60 and clampFocusDurationMinutes validates custom durations', () => {
+  assert.deepEqual([...FOCUS_TIMER_PRESETS_MINUTES], [20, 25, 30, 45, 60]);
+  assert.equal(clampFocusDurationMinutes(20), 20);
+  assert.equal(clampFocusDurationMinutes(60), 60);
+  assert.equal(clampFocusDurationMinutes(0), 1);
+  assert.equal(clampFocusDurationMinutes(500), 180);
+  assert.equal(clampFocusDurationMinutes('bad'), 25);
+});
+
+test('findDueUnnotifiedTasks detects due pending tasks cleanly and buildScheduledTaskNotification formats linked file/TD/flashcard messages', () => {
+  const scheduled = new Date(2026, 11, 17, 14, 30, 0, 0).getTime();
+  assert.equal(parseTaskScheduledTimestampMs('2026-12-17', '14:30'), scheduled);
+  assert.equal(parseTaskScheduledTimestampMs('2026-02-31', '14:30'), null);
+
+  const tasks: StudyTaskItem[] = [
+    {
+      id: 'due_td',
+      moduleId: 'python',
+      title: 'حل تمرين التكرار',
+      dueDate: '2026-12-17',
+      dueTime: '14:30',
+      priority: 'high',
+      kind: 'td',
+      targetType: 'td',
+      targetMaterialId: 'm1',
+      targetMaterialTitle: 'TD 03 : Récursivité',
+      notifyOnDevice: true,
+      completed: false,
+      createdAtMs: 1,
+    },
+    {
+      id: 'already_notified',
+      moduleId: 'python',
+      title: 'مراجعة البطاقات',
+      dueDate: '2026-12-17',
+      dueTime: '14:15',
+      priority: 'medium',
+      kind: 'revision',
+      targetType: 'flashcards',
+      completed: false,
+      createdAtMs: 2,
+    },
+    {
+      id: 'future_task',
+      moduleId: 'sql',
+      title: 'مراجعة SQL',
+      dueDate: '2026-12-17',
+      dueTime: '16:00',
+      priority: 'normal',
+      kind: 'cours',
+      completed: false,
+      createdAtMs: 3,
+    },
+  ];
+
+  const dueNow = findDueUnnotifiedTasks(tasks, ['already_notified'], scheduled + 60_000);
+  assert.deepEqual(
+    dueNow.map((t) => t.id),
+    ['due_td']
+  );
+
+  const msgArTd = buildScheduledTaskNotification(tasks[0], 'Programmation Python', 'ar');
+  assert.ok(msgArTd.title.includes('TD 03 : Récursivité'));
+  assert.ok(msgArTd.body.includes('Programmation Python'));
+
+  const msgFrCards = buildScheduledTaskNotification(tasks[1], 'Programmation Python', 'fr');
+  assert.ok(msgFrCards.title.includes('flashcards'));
+});
+
 
 
 

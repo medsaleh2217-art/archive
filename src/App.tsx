@@ -3,30 +3,31 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
+  BellRing,
   BookOpen,
   CalendarCheck,
   CheckCircle2,
   Clock,
   Code2,
+  Database,
   Download,
   Eye,
   FileCode,
   FileText,
   Gauge,
   GitBranch,
-  Globe,
   Headphones,
   Image as ImageIcon,
   Layers,
-  LogIn,
-  LogOut,
   MoreVertical,
   Pencil,
+  PlayCircle,
   Plus,
   Printer,
   Search,
   ShieldCheck,
   Sparkles,
+  Timer,
   Trash2,
   X,
 } from 'lucide-react';
@@ -57,9 +58,12 @@ import type {
 import { getCategoryLabel, getUiDict } from './utils/i18n';
 import {
   buildModuleCheatSheetData,
+  buildScheduledTaskNotification,
   canIncludePdfBase64InRequest,
+  canDeleteMaterial,
   canManageMaterial,
   canViewMaterial,
+  clampFocusDurationMinutes,
   computeModuleReadiness,
   computeNextCardSchedule,
   countMaterialsByCategory,
@@ -67,6 +71,7 @@ import {
   detectImageMimeFromFileName,
   estimateBase64Length,
   filterMaterials,
+  findDueUnnotifiedTasks,
   formatBytesApprox,
   getEffectiveMaterialStatus,
   groupModulesByCode,
@@ -85,6 +90,16 @@ import {
   toggleIdInList,
   upsertMaterials,
 } from './utils/studyLogic';
+import {
+  getDeviceNotificationPermission,
+  playFocusAlarmBell,
+  playTaskReminderChime,
+  requestDeviceNotificationPermission,
+  showDeviceNotification,
+  stopFocusAlarmBell,
+  unlockStudyAudio,
+  type DeviceNotificationPermissionState,
+} from './utils/studyAudio';
 import { detectSandboxLanguage, type SandboxLanguage } from './utils/codeRunner';
 import {
   compressImageBytesForAi,
@@ -134,6 +149,10 @@ import { AuthModal } from './components/AuthModal';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { CodeSandboxModal } from './components/CodeSandboxModal';
 import { CheatSheetModal } from './components/CheatSheetModal';
+import { ProfileMenu } from './components/ProfileMenu';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { RelationalAlgebraStudioView } from './components/RelationalAlgebraStudioView';
+import { PythonCourseView } from './components/PythonCourseView';
 
 type PageView =
   | 'home'
@@ -141,6 +160,8 @@ type PageView =
   | 'mindmap'
   | 'flashcards'
   | 'testme'
+  | 'relational_algebra'
+  | 'python_course'
   | 'planner'
   | 'podcast'
   | 'admin';
@@ -156,6 +177,8 @@ const LOCAL_TASKS_KEY = 'da2i_study_tasks_v1';
 const LOCAL_PODCASTS_KEY = 'da2i_podcasts_v1';
 const LOCAL_SRS_KEY = 'da2i_srs_v1';
 const LOCAL_READINESS_KEY = 'da2i_readiness_v1';
+const LOCAL_NOTIFIED_TASKS_KEY = 'da2i_notified_tasks_v1';
+const LOCAL_FOCUS_DURATION_KEY = 'da2i_focus_minutes_v1';
 
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -386,6 +409,30 @@ export default function App() {
     podcastCode: null,
   });
 
+  // Focus timer (lifted to App root so countdown & resonant bell alarm keep working across views)
+  const [focusDurationMinutes, setFocusDurationMinutes] = useState<number>(() =>
+    clampFocusDurationMinutes(readLocalJson<number>(LOCAL_FOCUS_DURATION_KEY, 25), 1, 180, 25)
+  );
+  const [focusSecondsLeft, setFocusSecondsLeft] = useState<number>(() =>
+    clampFocusDurationMinutes(readLocalJson<number>(LOCAL_FOCUS_DURATION_KEY, 25), 1, 180, 25) * 60
+  );
+  const [focusRunning, setFocusRunning] = useState<boolean>(false);
+  const [focusAlarmActive, setFocusAlarmActive] = useState<boolean>(false);
+  const [focusSoundEnabled, setFocusSoundEnabled] = useState<boolean>(true);
+  const focusEndsAtMsRef = useRef<number | null>(null);
+
+  // Device screen notifications for scheduled revision tasks
+  const [notificationPermission, setNotificationPermission] =
+    useState<DeviceNotificationPermissionState>(() => getDeviceNotificationPermission());
+  const notifiedTaskIdsRef = useRef<Set<string>>(
+    new Set(readLocalJson<string[]>(LOCAL_NOTIFIED_TASKS_KEY, []))
+  );
+  const [activeReminderBanner, setActiveReminderBanner] = useState<{
+    task: StudyTaskItem;
+    title: string;
+    body: string;
+  } | null>(null);
+
   // Sync HTML dir & lang attributes whenever language changes
   useEffect(() => {
     document.documentElement.lang = uiLang;
@@ -528,7 +575,7 @@ export default function App() {
       const summary = toAuthUserSummary(user);
       setAuthUser(summary);
 
-      if (user && user.emailVerified) {
+      if (user) {
         void syncUserProfile(user, uiLang).catch(() => {});
         loadProgressFromFirestore(user.uid)
           .then((remoteProgress) => {
@@ -779,15 +826,29 @@ export default function App() {
   };
 
   const openStudyPage = (
-    target: 'mindmap' | 'flashcards' | 'testme' | 'planner' | 'podcast' | 'admin'
+    target:
+      | 'mindmap'
+      | 'flashcards'
+      | 'testme'
+      | 'relational_algebra'
+      | 'python_course'
+      | 'planner'
+      | 'podcast'
+      | 'admin'
   ) => {
     setFabMenuOpen(false);
+    if (target === 'relational_algebra' && activeModule.id !== 'sql') {
+      return;
+    }
+    if (target === 'python_course' && activeModule.id !== 'python') {
+      return;
+    }
     setPageView(target);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openUploadModalWithCategory = (defaultCat: MaterialCategory = 'td') => {
-    if (!firebaseUser || !firebaseUser.emailVerified) {
+    if (!firebaseUser) {
       setPendingUploadAfterAuth(defaultCat);
       setIsAuthModalOpen(true);
       return;
@@ -801,10 +862,6 @@ export default function App() {
     setFirebaseUser(user);
     const summary = toAuthUserSummary(user);
     setAuthUser(summary);
-
-    if (!user.emailVerified) {
-      return;
-    }
 
     setIsAuthModalOpen(false);
     if (summary?.isAdmin) {
@@ -833,9 +890,9 @@ export default function App() {
   };
 
   const handleSaveMaterials = async (materials: CohortMaterial[]) => {
-    if (!firebaseUser || !firebaseUser.emailVerified) {
+    if (!firebaseUser) {
       setIsAuthModalOpen(true);
-      throw new Error(dict.authVerifyTitle);
+      throw new Error(dict.authModalTitleSignIn);
     }
 
     const savedItems: CohortMaterial[] = [];
@@ -906,9 +963,9 @@ export default function App() {
     updated: CohortMaterial,
     previousPdfUrl?: string
   ) => {
-    if (!firebaseUser || !firebaseUser.emailVerified) {
+    if (!firebaseUser) {
       setIsAuthModalOpen(true);
-      throw new Error(dict.authVerifyTitle);
+      throw new Error(dict.authModalTitleSignIn);
     }
 
     let binaryBytes: Uint8Array | null = null;
@@ -992,20 +1049,30 @@ export default function App() {
 
   const handleConfirmDeleteMaterial = async () => {
     if (!pendingDeleteMaterial || isDeletingMaterial) return;
+    if (!canDeleteMaterial(Boolean(authUser?.isAdmin)) || !firebaseUser) {
+      setDeleteError(dict.deleteAdminOnlyError);
+      return;
+    }
     const target = pendingDeleteMaterial;
     setIsDeletingMaterial(true);
     setDeleteError(null);
 
     try {
-      if (firebaseUser && firebaseUser.emailVerified) {
-        await deleteMaterialFromFirestore(target.id);
-      }
+      await deleteMaterialFromFirestore(target.id);
 
       try {
-        await fetch(`/api/cohort-materials/${encodeURIComponent(target.id)}`, {
+        const idToken = await firebaseUser.getIdToken();
+        const delRes = await fetch(`/api/cohort-materials/${encodeURIComponent(target.id)}`, {
           method: 'DELETE',
+          headers: { Authorization: `Bearer ${idToken}` },
         });
-      } catch {
+        if (delRes.status === 401 || delRes.status === 403) {
+          throw new Error(dict.deleteAdminOnlyError);
+        }
+      } catch (serverErr) {
+        if (serverErr instanceof Error && serverErr.message === dict.deleteAdminOnlyError) {
+          throw serverErr;
+        }
         // Static deploy fallback
       }
 
@@ -1064,9 +1131,15 @@ export default function App() {
     } catch {
       // Ignore storage quota
     }
-    void fetch(`/api/cohort-materials/${encodeURIComponent(materialId)}`, {
-      method: 'DELETE',
-    }).catch(() => {});
+    try {
+      const idToken = await firebaseUser.getIdToken();
+      void fetch(`/api/cohort-materials/${encodeURIComponent(materialId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${idToken}` },
+      }).catch(() => {});
+    } catch {
+      // Ignore fallback
+    }
   };
 
   const handleSyncAllToFirebase = async () => {
@@ -1306,7 +1379,7 @@ export default function App() {
     } catch {
       // Ignore storage error
     }
-    if (firebaseUser && firebaseUser.emailVerified) {
+    if (firebaseUser) {
       void saveProgressToFirestore(firebaseUser.uid, activeModule.id, nextProgress).catch(() => {});
     }
   };
@@ -1587,7 +1660,7 @@ export default function App() {
   };
 
   const handleGenerateChallenge = async (
-    mode: 'fill_blanks' | 'bug_fix',
+    mode: 'fill_blanks' | 'bug_fix' | 'mcq',
     selectedFiles?: CohortMaterial[],
     count = 4
   ) => {
@@ -1754,6 +1827,223 @@ export default function App() {
       uiLang === 'ar' ? `مراجعة ${material.title}` : `Réviser ${material.title}`
     );
     openStudyPage('planner');
+  };
+
+  // Focus timer countdown & completion alarm
+  useEffect(() => {
+    if (!focusRunning) return;
+    if (!focusEndsAtMsRef.current) {
+      focusEndsAtMsRef.current = Date.now() + focusSecondsLeft * 1000;
+    }
+
+    const tick = () => {
+      const targetEnd = focusEndsAtMsRef.current;
+      if (!targetEnd) return;
+      const remaining = Math.max(0, Math.ceil((targetEnd - Date.now()) / 1000));
+      setFocusSecondsLeft(remaining);
+      if (remaining <= 0) {
+        focusEndsAtMsRef.current = null;
+        setFocusRunning(false);
+        setFocusAlarmActive(true);
+        if (focusSoundEnabled) {
+          void playFocusAlarmBell(4);
+        }
+        void showDeviceNotification({
+          title: dict.pomodoroTimeUpTitle,
+          body: dict.pomodoroTimeUpDesc,
+          tag: 'da2i-focus-complete',
+        });
+      }
+    };
+
+    const id = window.setInterval(tick, 350);
+    return () => window.clearInterval(id);
+  }, [focusRunning, focusSoundEnabled, dict.pomodoroTimeUpTitle, dict.pomodoroTimeUpDesc]);
+
+  // Scheduled task device screen notifications watcher
+  useEffect(() => {
+    const checkDueTasks = () => {
+      const dueTasks = findDueUnnotifiedTasks(
+        studyTasks,
+        notifiedTaskIdsRef.current,
+        Date.now()
+      );
+      if (dueTasks.length === 0) return;
+
+      for (const task of dueTasks) {
+        notifiedTaskIdsRef.current.add(task.id);
+      }
+      try {
+        localStorage.setItem(
+          LOCAL_NOTIFIED_TASKS_KEY,
+          JSON.stringify(Array.from(notifiedTaskIdsRef.current).slice(-200))
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      const first = dueTasks[0];
+      const modTitle =
+        ACADEMIC_MODULES.find((m) => m.id === first.moduleId)?.titleFr ?? first.moduleId;
+      const formatted = buildScheduledTaskNotification(first, modTitle, uiLang);
+      setActiveReminderBanner({ task: first, title: formatted.title, body: formatted.body });
+      if (focusSoundEnabled) {
+        void playTaskReminderChime();
+      }
+
+      for (const task of dueTasks) {
+        const mTitle =
+          ACADEMIC_MODULES.find((m) => m.id === task.moduleId)?.titleFr ?? task.moduleId;
+        const msg = buildScheduledTaskNotification(task, mTitle, uiLang);
+        void showDeviceNotification({
+          title: msg.title,
+          body: msg.body,
+          tag: `da2i-task-${task.id}`,
+        });
+      }
+    };
+
+    checkDueTasks();
+    const id = window.setInterval(checkDueTasks, 10_000);
+    window.addEventListener('visibilitychange', checkDueTasks);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('visibilitychange', checkDueTasks);
+    };
+  }, [studyTasks, uiLang, focusSoundEnabled]);
+
+  const handleSelectFocusDuration = (minutes: number) => {
+    const clamped = clampFocusDurationMinutes(minutes, 1, 180, 25);
+    void unlockStudyAudio();
+    stopFocusAlarmBell();
+    setFocusAlarmActive(false);
+    setFocusRunning(false);
+    focusEndsAtMsRef.current = null;
+    setFocusDurationMinutes(clamped);
+    setFocusSecondsLeft(clamped * 60);
+    try {
+      localStorage.setItem(LOCAL_FOCUS_DURATION_KEY, JSON.stringify(clamped));
+    } catch {
+      // Ignore storage error
+    }
+  };
+
+  const handleToggleFocusRunning = () => {
+    void unlockStudyAudio();
+    stopFocusAlarmBell();
+    setFocusAlarmActive(false);
+    if (focusRunning) {
+      if (focusEndsAtMsRef.current) {
+        const remaining = Math.max(
+          0,
+          Math.ceil((focusEndsAtMsRef.current - Date.now()) / 1000)
+        );
+        setFocusSecondsLeft(remaining);
+      }
+      focusEndsAtMsRef.current = null;
+      setFocusRunning(false);
+    } else {
+      const baseSeconds =
+        focusSecondsLeft > 0 ? focusSecondsLeft : focusDurationMinutes * 60;
+      setFocusSecondsLeft(baseSeconds);
+      focusEndsAtMsRef.current = Date.now() + baseSeconds * 1000;
+      setFocusRunning(true);
+    }
+  };
+
+  const handleResetFocusTimer = () => {
+    stopFocusAlarmBell();
+    setFocusAlarmActive(false);
+    setFocusRunning(false);
+    focusEndsAtMsRef.current = null;
+    setFocusSecondsLeft(focusDurationMinutes * 60);
+  };
+
+  const handleTestFocusSound = () => {
+    void unlockStudyAudio().then(() => playFocusAlarmBell(2));
+  };
+
+  const handleDismissFocusAlarm = () => {
+    stopFocusAlarmBell();
+    setFocusAlarmActive(false);
+  };
+
+  const handleRequestNotificationPermission = async () => {
+    void unlockStudyAudio();
+    const perm = await requestDeviceNotificationPermission();
+    setNotificationPermission(perm);
+  };
+
+  const handleSendTestNotification = async () => {
+    void unlockStudyAudio();
+    let perm = getDeviceNotificationPermission();
+    if (perm === 'default') {
+      perm = await requestDeviceNotificationPermission();
+      setNotificationPermission(perm);
+    }
+    if (focusSoundEnabled) {
+      void playTaskReminderChime();
+    }
+    const sampleTitle =
+      uiLang === 'ar'
+        ? `حان وقت مراجعة المادة: ${activeModule.titleFr}`
+        : `Rappel de révision : ${activeModule.titleFr}`;
+    const sampleBody =
+      uiLang === 'ar'
+        ? 'مثال لإشعار شاشة الجهاز لمهامك ومواعيدك المجدولة.'
+        : 'Exemple de notification sur l’écran de votre appareil pour vos révisions.';
+
+    await showDeviceNotification({
+      title: sampleTitle,
+      body: sampleBody,
+      tag: `da2i-test-${Date.now()}`,
+    });
+
+    setActiveReminderBanner({
+      task: {
+        id: 'sample_preview',
+        moduleId: activeModule.id,
+        title: sampleTitle,
+        dueDate: new Date().toISOString().slice(0, 10),
+        priority: 'high',
+        kind: 'revision',
+        targetType: 'general',
+        completed: false,
+        createdAtMs: Date.now(),
+      },
+      title: sampleTitle,
+      body: sampleBody,
+    });
+  };
+
+  const handleOpenTaskTarget = (task: StudyTaskItem) => {
+    setActiveReminderBanner(null);
+    setActiveModuleId(task.moduleId);
+    setCategoryFilter('all');
+    setSearchQuery('');
+
+    if (task.targetMaterialId) {
+      const targetMat = visibleCatalogMaterials.find((m) => m.id === task.targetMaterialId);
+      if (targetMat) {
+        if (task.targetType === 'td') {
+          setPageView('testme');
+        } else {
+          setPageView('subject');
+          setReaderMaterial(targetMat);
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+    }
+
+    if (task.targetType === 'flashcards') {
+      setPageView('flashcards');
+    } else if (task.targetType === 'td') {
+      setPageView('testme');
+    } else {
+      setPageView('subject');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleGenerateAiStudyPlan = async () => {
@@ -1971,17 +2261,22 @@ export default function App() {
     return data.answer as PodcastQaItem;
   };
 
+  const liveTimerMins = String(Math.floor(focusSecondsLeft / 60)).padStart(2, '0');
+  const liveTimerSecs = String(focusSecondsLeft % 60).padStart(2, '0');
+
   return (
     <div className="min-h-screen flex flex-col text-slate-900 overflow-x-hidden relative">
       {/* Ambient Backdrop & Subtle Dot Grid */}
       <div className="ai-ambient-bg" aria-hidden="true" />
       <div className="ai-dot-grid" aria-hidden="true" />
 
+      <OfflineIndicator dict={dict} />
+
       {/* Clean Sticky Frosted Header */}
       <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-xl border-b border-slate-200/75">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16 sm:h-[70px] gap-1.5 sm:gap-3">
-            {/* Brand Lockup */}
+            {/* Brand Lockup with Custom DA2I Archive SVG Logo */}
             <a
               href="#home"
               onClick={(e) => {
@@ -1990,9 +2285,11 @@ export default function App() {
               }}
               className="flex items-center gap-1.5 sm:gap-3 group text-start shrink-0"
             >
-              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-sky-500 flex items-center justify-center text-white shadow-md shadow-blue-600/20 group-hover:scale-105 transition-transform shrink-0">
-                <Layers className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
-              </div>
+              <img
+                src="/icon.svg"
+                alt="DA2I Archive"
+                className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl shadow-md shadow-blue-600/20 group-hover:scale-105 transition-transform shrink-0"
+              />
               <div className="flex flex-col">
                 <span className="ltr-academic text-[13px] sm:text-xl font-extrabold tracking-tight text-slate-900 leading-none whitespace-nowrap">
                   DA2I{' '}
@@ -2006,8 +2303,29 @@ export default function App() {
               </div>
             </a>
 
-            {/* Right / End Tools: Admin + Planner + Auth + Language Switcher + Add File */}
-            <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+            {/* Right / End Tools: PWA Install + Live Timer + Admin + Planner + Add File + Profile Menu */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              <PWAInstallButton dict={dict} />
+
+              {(focusRunning || focusAlarmActive) && pageView !== 'planner' && (
+                <button
+                  type="button"
+                  onClick={() => openStudyPage('planner')}
+                  data-testid="header-live-timer-pill"
+                  className={`inline-flex items-center gap-1.5 h-9 sm:h-auto px-2.5 sm:px-3 sm:py-1.5 rounded-full text-xs font-mono font-bold border transition-all cursor-pointer tabular-nums shrink-0 ${
+                    focusAlarmActive
+                      ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
+                      : 'bg-slate-900 border-slate-800 text-white hover:bg-slate-800'
+                  }`}
+                  dir="ltr"
+                >
+                  <Timer className="w-3.5 h-3.5 text-blue-300" />
+                  <span>
+                    {liveTimerMins}:{liveTimerSecs}
+                  </span>
+                </button>
+              )}
+
               {authUser?.isAdmin && (
                 <button
                   type="button"
@@ -2033,7 +2351,7 @@ export default function App() {
                 type="button"
                 onClick={() => openStudyPage('planner')}
                 aria-label={dict.navPlanner}
-                className={`relative inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`relative inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   pageView === 'planner'
                     ? 'bg-blue-50 border-blue-300 text-blue-700'
                     : 'bg-slate-100/90 hover:bg-slate-200/70 border-slate-200/80 text-slate-700'
@@ -2048,80 +2366,29 @@ export default function App() {
                 )}
               </button>
 
-              <div
-                className="inline-flex items-center bg-slate-100/90 p-0.5 sm:p-1 rounded-full border border-slate-200/80 shadow-2xs shrink-0"
-                role="group"
-                aria-label="Language"
-              >
-                <span className="px-2 text-slate-400 hidden lg:flex items-center">
-                  <Globe className="w-4 h-4" />
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setUiLang('ar')}
-                  aria-label="العربية"
-                  className={`px-1.5 sm:px-3 py-1 rounded-full text-[10px] sm:text-xs transition-all cursor-pointer whitespace-nowrap ${
-                    uiLang === 'ar'
-                      ? 'bg-white text-slate-900 font-bold shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 font-semibold'
-                  }`}
-                >
-                  <span className="sm:hidden">عربي</span>
-                  <span className="hidden sm:inline">العربية</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setUiLang('fr')}
-                  aria-label="Français"
-                  className={`ltr-academic px-1.5 sm:px-3 py-1 rounded-full text-[10px] sm:text-xs transition-all cursor-pointer whitespace-nowrap ${
-                    uiLang === 'fr'
-                      ? 'bg-white text-slate-900 font-bold shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 font-semibold'
-                  }`}
-                >
-                  <span className="sm:hidden">FR</span>
-                  <span className="hidden sm:inline">Français</span>
-                </button>
-              </div>
-
-              {authUser ? (
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  aria-label={dict.authSignOutBtn}
-                  title={`${authUser.displayName} (${authUser.email})`}
-                  className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200/80 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <span className="hidden xl:inline max-w-[110px] truncate">{authUser.displayName}</span>
-                  <LogOut className="w-3.5 h-3.5 shrink-0" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingUploadAfterAuth(null);
-                    setIsAuthModalOpen(true);
-                  }}
-                  data-testid="header-signin-btn"
-                  aria-label={dict.authSignInBtn}
-                  className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <LogIn className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span className="hidden sm:inline">{dict.authSignInBtn}</span>
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={() => openUploadModalWithCategory('td')}
                 data-testid="header-add-file-btn"
                 aria-label={dict.addDocument}
-                className="inline-flex items-center gap-1 sm:gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white text-[11px] sm:text-sm font-semibold px-2.5 sm:px-5 py-1.5 sm:py-2.5 rounded-full shadow-sm shadow-blue-600/25 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 sm:gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white text-[11px] sm:text-sm font-semibold px-3 sm:px-5 py-2 sm:py-2.5 rounded-full shadow-sm shadow-blue-600/25 transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
                 <span className="sm:hidden">{uiLang === 'ar' ? 'إضافة' : 'Ajouter'}</span>
                 <span className="hidden sm:inline">{dict.addDocument}</span>
               </button>
+
+              <ProfileMenu
+                authUser={authUser}
+                uiLang={uiLang}
+                dict={dict}
+                onChangeLang={setUiLang}
+                onOpenSignIn={() => {
+                  setPendingUploadAfterAuth(null);
+                  setIsAuthModalOpen(true);
+                }}
+                onSignOut={() => void handleSignOut()}
+              />
             </div>
           </div>
         </div>
@@ -2142,6 +2409,64 @@ export default function App() {
             >
               <X className="w-4 h-4" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {focusAlarmActive && pageView !== 'planner' && (
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          <div
+            role="alert"
+            className="rounded-2xl bg-rose-600 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg"
+          >
+            <div className="flex items-center gap-2.5">
+              <BellRing className="w-5 h-5 shrink-0 animate-bounce" />
+              <div>
+                <p className="text-sm font-extrabold">{dict.pomodoroTimeUpTitle}</p>
+                <p className="text-xs text-rose-100">{dict.pomodoroTimeUpDesc}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissFocusAlarm}
+              className="px-4 py-1.5 rounded-xl bg-white text-rose-700 hover:bg-rose-50 text-xs font-extrabold cursor-pointer"
+            >
+              {dict.pomodoroDismissAlarmBtn}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeReminderBanner && (
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          <div
+            role="status"
+            data-testid="scheduled-task-reminder-banner"
+            className="rounded-2xl bg-blue-600 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BellRing className="w-5 h-5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold truncate">{activeReminderBanner.title}</p>
+                <p className="text-xs text-blue-100 truncate">{activeReminderBanner.body}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleOpenTaskTarget(activeReminderBanner.task)}
+                className="px-3.5 py-1.5 rounded-xl bg-white text-blue-700 hover:bg-blue-50 text-xs font-extrabold cursor-pointer"
+              >
+                {dict.plannerOpenLinkedTargetBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveReminderBanner(null)}
+                className="px-3 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold cursor-pointer"
+              >
+                {dict.plannerDismissReminderBtn}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2395,6 +2720,30 @@ export default function App() {
                       <Printer className="w-4 h-4" />
                       <span>{dict.cheatSheetBtn}</span>
                     </button>
+
+                    {activeModule.id === 'sql' && (
+                      <button
+                        type="button"
+                        onClick={() => openStudyPage('relational_algebra')}
+                        data-testid="subject-ra-studio-btn"
+                        className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 px-3.5 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Database className="w-4 h-4 text-blue-700" />
+                        <span>{dict.raStudioBtn}</span>
+                      </button>
+                    )}
+
+                    {activeModule.id === 'python' && (
+                      <button
+                        type="button"
+                        onClick={() => openStudyPage('python_course')}
+                        data-testid="subject-python-course-btn"
+                        className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-950 bg-amber-300 hover:bg-amber-400 border border-amber-400 px-3.5 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                      >
+                        <PlayCircle className="w-4 h-4 text-slate-950" />
+                        <span>{dict.pythonCourseBtn}</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -2651,19 +3000,22 @@ export default function App() {
                                     <span>{dict.editFile}</span>
                                   </button>
 
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setOpenCardMenuId(null);
-                                      setDeleteError(null);
-                                      setPendingDeleteMaterial(item);
-                                    }}
-                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer text-start"
-                                  >
-                                    <Trash2 className="w-4 h-4 shrink-0" />
-                                    <span>{dict.deleteFile}</span>
-                                  </button>
+                                  {canDeleteMaterial(Boolean(authUser?.isAdmin)) && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      data-testid="material-delete-btn"
+                                      onClick={() => {
+                                        setOpenCardMenuId(null);
+                                        setDeleteError(null);
+                                        setPendingDeleteMaterial(item);
+                                      }}
+                                      className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer text-start"
+                                    >
+                                      <Trash2 className="w-4 h-4 shrink-0" />
+                                      <span>{dict.deleteFile}</span>
+                                    </button>
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -2805,6 +3157,16 @@ export default function App() {
                 onChallengeSolved={handleChallengeSolved}
                 onChallengeAttempt={handleChallengeAttempt}
                 onOpenSandbox={openSandboxWithCode}
+                onOpenRelationalAlgebraStudio={
+                  activeModule.id === 'sql'
+                    ? () => setPageView('relational_algebra')
+                    : undefined
+                }
+                onOpenPythonCourse={
+                  activeModule.id === 'python'
+                    ? () => setPageView('python_course')
+                    : undefined
+                }
                 onGenerateAiChallenge={(mode, selectedFiles, count) =>
                   void handleGenerateChallenge(mode, selectedFiles, count)
                 }
@@ -2814,22 +3176,62 @@ export default function App() {
             </div>
           )}
 
-          {/* PAGE 6: STUDY PLANNER & POMODORO & READINESS DASHBOARD */}
+          {/* EXCLUSIVE PAGE: RELATIONAL ALGEBRA STUDIO (ONLY BASES DE DONNÉES — moduleId === 'sql') */}
+          {pageView === 'relational_algebra' && activeModule.id === 'sql' && (
+            <div className="pb-20">
+              <RelationalAlgebraStudioView
+                uiLang={uiLang}
+                dict={dict}
+                onBackToSubject={() => setPageView('subject')}
+                onOpenTestMe={() => setPageView('testme')}
+              />
+            </div>
+          )}
+
+          {/* EXCLUSIVE PAGE: ANIMATED PYTHON COURSE (ONLY PYTHON — moduleId === 'python') */}
+          {pageView === 'python_course' && activeModule.id === 'python' && (
+            <PythonCourseView
+              uiLang={uiLang}
+              dict={dict}
+              onBackToSubject={() => setPageView('subject')}
+              onOpenTestMe={() => setPageView('testme')}
+              onOpenSandbox={openSandboxWithCode}
+            />
+          )}
+
+          {/* PAGE 6: STUDY PLANNER & FOCUS TIMER & READINESS DASHBOARD */}
           {pageView === 'planner' && (
             <StudyPlannerView
               key="planner"
               tasks={studyTasks}
               modules={ACADEMIC_MODULES}
+              materials={visibleCatalogMaterials}
               readinessSummaries={allReadinessSummaries}
               defaultModuleId={activeModule.id}
               prefilledTitle={plannerPrefillTitle}
               hasUploadedMaterials={allMaterials.length > 0}
+              uiLang={uiLang}
               dict={dict}
               isGeneratingAiPlan={aiLoading.studyPlan}
               aiError={aiErrors.studyPlan}
+              focusDurationMinutes={focusDurationMinutes}
+              focusSecondsLeft={focusSecondsLeft}
+              focusRunning={focusRunning}
+              focusAlarmActive={focusAlarmActive}
+              focusSoundEnabled={focusSoundEnabled}
+              notificationPermission={notificationPermission}
+              onSelectFocusDuration={handleSelectFocusDuration}
+              onToggleFocusRunning={handleToggleFocusRunning}
+              onResetFocusTimer={handleResetFocusTimer}
+              onToggleFocusSound={() => setFocusSoundEnabled((prev) => !prev)}
+              onTestFocusSound={handleTestFocusSound}
+              onDismissFocusAlarm={handleDismissFocusAlarm}
+              onRequestNotificationPermission={() => void handleRequestNotificationPermission()}
+              onSendTestNotification={() => void handleSendTestNotification()}
               onAddTask={handleAddStudyTask}
               onToggleTask={handleToggleStudyTask}
               onDeleteTask={handleDeleteStudyTask}
+              onOpenTaskTarget={handleOpenTaskTarget}
               onGenerateAiPlan={() => void handleGenerateAiStudyPlan()}
               onOpenSubjectTool={openSubjectToolFromPlanner}
               onBackHome={navigateHome}
@@ -2985,6 +3387,42 @@ export default function App() {
                     <span className="text-[11px] text-slate-400">{dict.toolPodcastSub}</span>
                   </div>
                 </button>
+
+                {/* EXCLUSIVE: Relational Algebra Studio (ONLY for Base de données / sql) */}
+                {activeModule.id === 'sql' && (
+                  <button
+                    type="button"
+                    data-testid="fab-ra-studio-btn"
+                    onClick={() => openStudyPage('relational_algebra')}
+                    className="w-full flex items-center gap-3 p-2.5 rounded-xl transition-all group cursor-pointer text-start hover:bg-blue-50/90 text-slate-800 hover:text-blue-700"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-blue-100/80 text-blue-700 group-hover:bg-blue-700 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                      <Database className="w-4 h-4" />
+                    </div>
+                    <div className="flex flex-col flex-1 text-start">
+                      <span className="text-sm font-bold leading-tight">{dict.raStudioBtn}</span>
+                      <span className="text-[11px] text-slate-400">{dict.raStudioSub}</span>
+                    </div>
+                  </button>
+                )}
+
+                {/* EXCLUSIVE: Animated Python Course (ONLY for Python / python) */}
+                {activeModule.id === 'python' && (
+                  <button
+                    type="button"
+                    data-testid="fab-python-course-btn"
+                    onClick={() => openStudyPage('python_course')}
+                    className="w-full flex items-center gap-3 p-2.5 rounded-xl transition-all group cursor-pointer text-start hover:bg-amber-50 text-slate-800 hover:text-slate-950"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-amber-100 text-slate-950 group-hover:bg-amber-400 flex items-center justify-center shrink-0 transition-colors">
+                      <PlayCircle className="w-4 h-4" />
+                    </div>
+                    <div className="flex flex-col flex-1 text-start">
+                      <span className="text-sm font-bold leading-tight">{dict.pythonCourseBtn}</span>
+                      <span className="text-[11px] text-slate-400">{dict.pythonCourseSub}</span>
+                    </div>
+                  </button>
+                )}
 
                 {/* Option 5: Code Sandbox */}
                 <button
@@ -3151,7 +3589,6 @@ export default function App() {
       <AuthModal
         isOpen={isAuthModalOpen}
         dict={dict}
-        unverifiedUser={firebaseUser && !firebaseUser.emailVerified ? firebaseUser : null}
         onClose={() => {
           setIsAuthModalOpen(false);
           setPendingUploadAfterAuth(null);

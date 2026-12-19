@@ -3,10 +3,15 @@ import { motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
+  BellOff,
+  BellRing,
+  BookOpen,
   Calendar,
   CheckCircle2,
   Circle,
   Clock,
+  ExternalLink,
   FileText,
   Gauge,
   Layers,
@@ -19,17 +24,25 @@ import {
   Target,
   Timer,
   Trash2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type {
   AcademicModule,
+  CohortMaterial,
   ModuleReadinessSummary,
   StudyTaskItem,
   StudyTaskKind,
   StudyTaskPriority,
+  StudyTaskTargetType,
+  UiLang,
 } from '../types';
 import type { UiDictionary } from '../utils/i18n';
+import type { DeviceNotificationPermissionState } from '../utils/studyAudio';
 import {
+  clampFocusDurationMinutes,
   computeTaskCompletionStats,
+  FOCUS_TIMER_PRESETS_MINUTES,
   groupTasksByScheduleDay,
   sanitizeScheduleTime,
   sortStudyTasks,
@@ -38,16 +51,33 @@ import {
 interface StudyPlannerViewProps {
   tasks: StudyTaskItem[];
   modules: AcademicModule[];
+  materials: CohortMaterial[];
   readinessSummaries?: ModuleReadinessSummary[];
   defaultModuleId: string;
   prefilledTitle?: string;
   hasUploadedMaterials: boolean;
+  uiLang: UiLang;
   dict: UiDictionary;
   isGeneratingAiPlan: boolean;
   aiError: string | null;
+  focusDurationMinutes: number;
+  focusSecondsLeft: number;
+  focusRunning: boolean;
+  focusAlarmActive: boolean;
+  focusSoundEnabled: boolean;
+  notificationPermission: DeviceNotificationPermissionState;
+  onSelectFocusDuration: (minutes: number) => void;
+  onToggleFocusRunning: () => void;
+  onResetFocusTimer: () => void;
+  onToggleFocusSound: () => void;
+  onTestFocusSound: () => void;
+  onDismissFocusAlarm: () => void;
+  onRequestNotificationPermission: () => void;
+  onSendTestNotification: () => void;
   onAddTask: (task: StudyTaskItem) => void;
   onToggleTask: (taskId: string) => void;
   onDeleteTask: (taskId: string) => void;
+  onOpenTaskTarget?: (task: StudyTaskItem) => void;
   onGenerateAiPlan: () => void;
   onOpenSubjectTool?: (moduleId: string, tool: 'testme' | 'flashcards' | 'cheatsheet') => void;
   onBackHome: () => void;
@@ -55,21 +85,36 @@ interface StudyPlannerViewProps {
 
 type TaskFilter = 'all' | 'today' | 'pending' | 'completed';
 
-const POMODORO_SECONDS = 25 * 60;
-
 export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
   tasks,
   modules,
+  materials,
   readinessSummaries = [],
   defaultModuleId,
   prefilledTitle = '',
   hasUploadedMaterials,
+  uiLang,
   dict,
   isGeneratingAiPlan,
   aiError,
+  focusDurationMinutes,
+  focusSecondsLeft,
+  focusRunning,
+  focusAlarmActive,
+  focusSoundEnabled,
+  notificationPermission,
+  onSelectFocusDuration,
+  onToggleFocusRunning,
+  onResetFocusTimer,
+  onToggleFocusSound,
+  onTestFocusSound,
+  onDismissFocusAlarm,
+  onRequestNotificationPermission,
+  onSendTestNotification,
   onAddTask,
   onToggleTask,
   onDeleteTask,
+  onOpenTaskTarget,
   onGenerateAiPlan,
   onOpenSubjectTool,
   onBackHome,
@@ -80,14 +125,14 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
   const [moduleId, setModuleId] = useState(defaultModuleId);
   const [dueDate, setDueDate] = useState(todayIso);
   const [dueTime, setDueTime] = useState('');
-  const [durationMinutes, setDurationMinutes] = useState<number>(60);
+  const [durationMinutes, setDurationMinutes] = useState<number>(30);
   const [priority, setPriority] = useState<StudyTaskPriority>('high');
   const [kind, setKind] = useState<StudyTaskKind>('revision');
+  const [targetType, setTargetType] = useState<StudyTaskTargetType>('general');
+  const [targetMaterialId, setTargetMaterialId] = useState<string>('');
+  const [notifyOnDevice, setNotifyOnDevice] = useState<boolean>(true);
   const [filter, setFilter] = useState<TaskFilter>('all');
-
-  // Pomodoro Focus Timer
-  const [secondsLeft, setSecondsLeft] = useState(POMODORO_SECONDS);
-  const [timerRunning, setTimerRunning] = useState(false);
+  const [customMinutesInput, setCustomMinutesInput] = useState<string>(String(focusDurationMinutes));
 
   useEffect(() => {
     if (prefilledTitle) {
@@ -100,21 +145,35 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
   }, [defaultModuleId]);
 
   useEffect(() => {
-    if (!timerRunning) return;
-    const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setTimerRunning(false);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [timerRunning]);
+    setCustomMinutesInput(String(focusDurationMinutes));
+  }, [focusDurationMinutes]);
 
-  const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
-  const secs = String(secondsLeft % 60).padStart(2, '0');
+  const moduleMaterials = useMemo(() => {
+    const modFiles = materials.filter((m) => m.moduleId === moduleId);
+    if (targetType === 'td') {
+      return modFiles.filter((m) => m.category === 'td');
+    }
+    return modFiles;
+  }, [materials, moduleId, targetType]);
+
+  // Keep selected material ID synced with chosen module/targetType
+  useEffect(() => {
+    if (targetType === 'material' || targetType === 'td') {
+      if (moduleMaterials.length === 0) {
+        setTargetMaterialId('');
+      } else if (!moduleMaterials.some((m) => m.id === targetMaterialId)) {
+        setTargetMaterialId(moduleMaterials[0].id);
+      }
+    } else {
+      setTargetMaterialId('');
+    }
+  }, [moduleMaterials, targetType, targetMaterialId]);
+
+  const totalHours = Math.floor(focusSecondsLeft / 3600);
+  const mins = String(Math.floor((focusSecondsLeft % 3600) / 60)).padStart(2, '0');
+  const secs = String(focusSecondsLeft % 60).padStart(2, '0');
+  const formattedTimer =
+    totalHours > 0 ? `${String(totalHours).padStart(2, '0')}:${mins}:${secs}` : `${mins}:${secs}`;
 
   const stats = useMemo(() => computeTaskCompletionStats(tasks), [tasks]);
 
@@ -142,20 +201,60 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
     return map;
   }, [modules]);
 
+  const handleApplyCustomMinutes = () => {
+    const parsed = clampFocusDurationMinutes(customMinutesInput, 1, 180, focusDurationMinutes);
+    setCustomMinutesInput(String(parsed));
+    onSelectFocusDuration(parsed);
+  };
+
+  const handleSelectTargetType = (nextType: StudyTaskTargetType) => {
+    setTargetType(nextType);
+    if (nextType === 'td') {
+      setKind('td');
+    } else if (nextType === 'flashcards') {
+      setKind('revision');
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = title.trim();
-    if (!trimmed) return;
+    const linkedMaterial =
+      targetType === 'material' || targetType === 'td'
+        ? moduleMaterials.find((m) => m.id === targetMaterialId)
+        : undefined;
+
+    const modName = moduleTitleMap.get(moduleId) ?? moduleId;
+    const autoTitle =
+      targetType === 'flashcards'
+        ? uiLang === 'ar'
+          ? `مراجعة بطاقات ${modName}`
+          : `Réviser flashcards ${modName}`
+        : linkedMaterial
+        ? uiLang === 'ar'
+          ? `مراجعة ${linkedMaterial.title}`
+          : `Réviser ${linkedMaterial.title}`
+        : '';
+
+    const finalTitle = title.trim() || autoTitle;
+    if (!finalTitle) return;
 
     onAddTask({
       id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       moduleId,
-      title: trimmed,
+      title: finalTitle,
       dueDate: dueDate || todayIso,
       dueTime: sanitizeScheduleTime(dueTime),
       durationMinutes,
       priority,
       kind,
+      targetType,
+      ...(linkedMaterial
+        ? {
+            targetMaterialId: linkedMaterial.id,
+            targetMaterialTitle: linkedMaterial.title,
+          }
+        : {}),
+      notifyOnDevice,
       completed: false,
       createdAtMs: Date.now(),
     });
@@ -194,7 +293,24 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
       case 'examen':
         return dict.catExamen;
       default:
-        return 'Révision';
+        return uiLang === 'ar' ? 'مراجعة' : 'Révision';
+    }
+  };
+
+  const getTargetBadgeLabel = (task: StudyTaskItem) => {
+    switch (task.targetType) {
+      case 'td':
+        return task.targetMaterialTitle
+          ? `${dict.catTd}: ${task.targetMaterialTitle}`
+          : dict.plannerTargetTd;
+      case 'material':
+        return task.targetMaterialTitle
+          ? `${dict.plannerTargetMaterial}: ${task.targetMaterialTitle}`
+          : dict.plannerTargetMaterial;
+      case 'flashcards':
+        return dict.plannerTargetFlashcards;
+      default:
+        return null;
     }
   };
 
@@ -205,9 +321,9 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
       transition={{ duration: 0.24 }}
       className="space-y-6 pb-20"
     >
-      {/* Top Planner Header + Pomodoro Focus Widget */}
+      {/* Top Planner Header + Customizable Focus Timer Widget */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-8 bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-ai-card flex flex-col justify-between gap-5">
+        <div className="lg:col-span-7 bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-ai-card flex flex-col justify-between gap-5">
           <div className="space-y-3">
             <button
               type="button"
@@ -262,40 +378,152 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
           </div>
         </div>
 
-        {/* Pomodoro Focus Timer Card */}
-        <div className="lg:col-span-4 bg-[#161D29] text-slate-100 rounded-3xl border border-[#263245] p-6 flex flex-col justify-between gap-4 shadow-xl">
-          <div className="flex items-center justify-between">
+        {/* Customizable Focus Timer Card with Resonant Bell Alarm */}
+        <div
+          data-testid="focus-timer-card"
+          className={`lg:col-span-5 rounded-3xl border p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-xl transition-colors ${
+            focusAlarmActive
+              ? 'bg-gradient-to-br from-rose-950 via-[#1A2233] to-[#161D29] border-rose-500/70'
+              : 'bg-[#161D29] border-[#263245]'
+          } text-slate-100`}
+        >
+          <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 text-xs font-bold text-blue-300">
               <Timer className="w-4 h-4" />
               <span>{dict.pomodoroLabel}</span>
             </span>
-            <span className="font-mono text-[11px] text-slate-400">25:00</span>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onTestFocusSound}
+                data-testid="focus-test-sound-btn"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#232D3F] hover:bg-[#2E3B52] text-amber-300 border border-[#34435C] transition-colors cursor-pointer"
+              >
+                <BellRing className="w-3 h-3" />
+                <span>{dict.pomodoroTestSoundBtn}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onToggleFocusSound}
+                aria-label={focusSoundEnabled ? dict.pomodoroSoundOnLabel : dict.pomodoroSoundMutedLabel}
+                title={focusSoundEnabled ? dict.pomodoroSoundOnLabel : dict.pomodoroSoundMutedLabel}
+                className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                  focusSoundEnabled
+                    ? 'bg-blue-600/20 border-blue-500/40 text-blue-300'
+                    : 'bg-[#232D3F] border-[#34435C] text-slate-400'
+                }`}
+              >
+                {focusSoundEnabled ? (
+                  <Volume2 className="w-3.5 h-3.5" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Preset Duration Pills: 20, 25, 30, 45, 60 (1h) + Custom */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={dict.pomodoroLabel}>
+              {FOCUS_TIMER_PRESETS_MINUTES.map((presetMin) => {
+                const isSelected = focusDurationMinutes === presetMin;
+                const label =
+                  presetMin === 60
+                    ? uiLang === 'ar'
+                      ? '60 د (ساعة)'
+                      : '60m (1h)'
+                    : `${presetMin} ${dict.pomodoroMinutesUnit}`;
+                return (
+                  <button
+                    key={presetMin}
+                    type="button"
+                    data-testid={`focus-preset-${presetMin}`}
+                    onClick={() => onSelectFocusDuration(presetMin)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer tabular-nums ${
+                      isSelected
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'bg-[#232D3F] hover:bg-[#2E3B52] text-slate-300 border border-[#34435C]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+
+              <div className="inline-flex items-center gap-1 ms-auto bg-[#232D3F] border border-[#34435C] rounded-lg px-2 py-0.5">
+                <input
+                  type="number"
+                  min={1}
+                  max={180}
+                  value={customMinutesInput}
+                  onChange={(e) => setCustomMinutesInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleApplyCustomMinutes();
+                    }
+                  }}
+                  aria-label={dict.pomodoroPresetCustomLabel}
+                  data-testid="focus-custom-minutes"
+                  className="w-11 bg-transparent text-center font-mono text-[11px] font-bold text-white focus:outline-none tabular-nums"
+                  dir="ltr"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyCustomMinutes}
+                  className="text-[10px] font-bold text-blue-300 hover:text-white cursor-pointer"
+                >
+                  {dict.pomodoroPresetCustomLabel}
+                </button>
+              </div>
+            </div>
           </div>
 
           <div
             data-testid="pomodoro-display"
-            className="text-4xl sm:text-5xl font-mono font-extrabold tracking-tight text-white text-center tabular-nums py-1"
+            className={`text-4xl sm:text-5xl font-mono font-extrabold tracking-tight text-center tabular-nums py-1 ${
+              focusAlarmActive ? 'text-rose-200 animate-pulse' : 'text-white'
+            }`}
             dir="ltr"
           >
-            {mins}:{secs}
+            {formattedTimer}
           </div>
+
+          {focusAlarmActive && (
+            <div
+              role="alert"
+              data-testid="focus-time-up-banner"
+              className="rounded-xl bg-rose-500/20 border border-rose-400/50 px-3 py-2 flex items-center justify-between gap-2"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-rose-100">{dict.pomodoroTimeUpTitle}</p>
+                <p className="text-[11px] text-rose-200/90 truncate">{dict.pomodoroTimeUpDesc}</p>
+              </div>
+              <button
+                type="button"
+                onClick={onDismissFocusAlarm}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer"
+              >
+                {dict.pomodoroDismissAlarmBtn}
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center justify-center gap-2.5">
             <button
               type="button"
-              onClick={() => setTimerRunning((r) => !r)}
+              data-testid="focus-start-pause-btn"
+              onClick={onToggleFocusRunning}
               className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer"
             >
-              {timerRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              <span>{timerRunning ? dict.pomodoroPause : dict.pomodoroStart}</span>
+              {focusRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+              <span>{focusRunning ? dict.pomodoroPause : dict.pomodoroStart}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setTimerRunning(false);
-                setSecondsLeft(POMODORO_SECONDS);
-              }}
+              onClick={onResetFocusTimer}
               aria-label={dict.pomodoroReset}
               className="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-200 bg-[#232D3F] hover:bg-[#2E3B52] border border-[#34435C] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
@@ -314,6 +542,69 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
           {dict.aiErrorPrefix} {aiError}
         </div>
       )}
+
+      {/* Device Screen Notification Permission Bar */}
+      <section
+        data-testid="planner-notifications-bar"
+        className="bg-white/95 backdrop-blur-md rounded-2xl border border-slate-200/80 px-4 sm:px-5 py-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+              notificationPermission === 'granted'
+                ? 'bg-emerald-50 text-emerald-600'
+                : notificationPermission === 'denied'
+                ? 'bg-amber-50 text-amber-600'
+                : 'bg-blue-50 text-blue-600'
+            }`}
+          >
+            {notificationPermission === 'denied' ? (
+              <BellOff className="w-4 h-4" />
+            ) : (
+              <BellRing className="w-4 h-4" />
+            )}
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-bold text-slate-900">
+              {dict.plannerNotifyBannerTitle}
+            </p>
+            <p className="text-[11px] sm:text-xs text-slate-600">
+              {notificationPermission === 'granted'
+                ? dict.plannerNotifyGrantedBadge
+                : notificationPermission === 'denied'
+                ? dict.plannerNotifyDeniedHint
+                : notificationPermission === 'unsupported'
+                ? dict.plannerNotifyUnsupportedHint
+                : dict.plannerNotifyToggleLabel}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {notificationPermission === 'default' && (
+            <button
+              type="button"
+              onClick={onRequestNotificationPermission}
+              data-testid="enable-device-notifications-btn"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors cursor-pointer"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span>{dict.plannerNotifyEnableBtn}</span>
+            </button>
+          )}
+          {notificationPermission !== 'unsupported' && (
+            <button
+              type="button"
+              onClick={onSendTestNotification}
+              data-testid="test-device-notification-btn"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
+            >
+              <BellRing className="w-3.5 h-3.5 text-blue-600" />
+              <span>{dict.plannerNotifyTestBtn}</span>
+            </button>
+          )}
+        </div>
+      </section>
 
       {/* Exam Readiness Dashboard */}
       {readinessSummaries.length > 0 && (
@@ -447,25 +738,45 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
         </section>
       )}
 
-      {/* Add Revision Task Form */}
-      <section className="bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card">
-        <h2 className="text-sm sm:text-base font-bold text-slate-900 mb-4">
+      {/* Add Revision Task Form (Supports General Task, Specific File, Specific TD, or Flashcards + Scheduled Notifications) */}
+      <section className="bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card space-y-4">
+        <h2 className="text-sm sm:text-base font-bold text-slate-900">
           {dict.plannerAddTaskTitle}
         </h2>
         <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-          <div className="sm:col-span-2 lg:col-span-5">
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={dict.plannerTaskTitlePlaceholder}
-              aria-label={dict.plannerAddTaskTitle}
-              required
-              className="w-full px-3.5 py-2.5 text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500"
-            />
+          {/* Target Type Selector */}
+          <div className="sm:col-span-2 lg:col-span-12 space-y-1.5">
+            <label className="block text-xs font-bold text-slate-600">
+              {dict.plannerTargetTypeLabel}
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { key: 'general', label: dict.plannerTargetGeneral, icon: CheckCircle2 },
+                  { key: 'material', label: dict.plannerTargetMaterial, icon: FileText },
+                  { key: 'td', label: dict.plannerTargetTd, icon: BookOpen },
+                  { key: 'flashcards', label: dict.plannerTargetFlashcards, icon: Layers },
+                ] as const
+              ).map(({ key, label, icon: Icon }) => (
+                <button
+                  key={key}
+                  type="button"
+                  data-testid={`task-target-type-${key}`}
+                  onClick={() => handleSelectTargetType(key)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    targetType === key
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-4">
             <select
               value={moduleId}
               onChange={(e) => setModuleId(e.target.value)}
@@ -480,7 +791,49 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
             </select>
           </div>
 
-          <div className="lg:col-span-2">
+          {(targetType === 'material' || targetType === 'td') && (
+            <div className="lg:col-span-4">
+              {moduleMaterials.length > 0 ? (
+                <select
+                  value={targetMaterialId}
+                  onChange={(e) => setTargetMaterialId(e.target.value)}
+                  aria-label={dict.plannerTargetFileLabel}
+                  data-testid="task-target-file-select"
+                  className="w-full px-3 py-2.5 text-sm bg-blue-50/50 focus:bg-white border border-blue-200 rounded-xl focus:outline-none focus:border-blue-500 ltr-academic"
+                >
+                  {moduleMaterials.map((mat) => (
+                    <option key={mat.id} value={mat.id}>
+                      {mat.title}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="w-full px-3 py-2.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl">
+                  {dict.plannerTargetNoFiles}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div
+            className={
+              targetType === 'material' || targetType === 'td'
+                ? 'sm:col-span-2 lg:col-span-4'
+                : 'sm:col-span-2 lg:col-span-8'
+            }
+          >
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={dict.plannerTaskTitlePlaceholder}
+              aria-label={dict.plannerAddTaskTitle}
+              required={targetType === 'general'}
+              className="w-full px-3.5 py-2.5 text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500"
+            />
+          </div>
+
+          <div className="lg:col-span-3">
             <input
               type="date"
               value={dueDate}
@@ -490,7 +843,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
             />
           </div>
 
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-3">
             <input
               type="time"
               value={dueTime}
@@ -500,13 +853,15 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
             />
           </div>
 
-          <div className="lg:col-span-3 flex items-center gap-2">
+          <div className="lg:col-span-6 flex items-center gap-2">
             <select
               value={durationMinutes}
               onChange={(e) => setDurationMinutes(Number(e.target.value))}
               aria-label={dict.plannerDurationLabel}
               className="w-full px-3 py-2.5 text-xs sm:text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 font-mono"
             >
+              <option value={20}>20 min</option>
+              <option value={25}>25 min</option>
               <option value={30}>30 min</option>
               <option value={45}>45 min</option>
               <option value={60}>60 min</option>
@@ -524,26 +879,45 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
             </select>
           </div>
 
-          <div className="sm:col-span-2 lg:col-span-9 flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(['revision', 'cours', 'td', 'devoir', 'examen'] as StudyTaskKind[]).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setKind(k)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    kind === k
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {getKindLabel(k)}
-                </button>
-              ))}
+          <div className="sm:col-span-2 lg:col-span-12 flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['revision', 'cours', 'td', 'devoir', 'examen'] as StudyTaskKind[]).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setKind(k)}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      kind === k
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {getKindLabel(k)}
+                  </button>
+                ))}
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={notifyOnDevice}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setNotifyOnDevice(checked);
+                    if (checked && notificationPermission === 'default') {
+                      onRequestNotificationPermission();
+                    }
+                  }}
+                  className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>{dict.plannerNotifyToggleLabel}</span>
+              </label>
             </div>
 
             <button
               type="submit"
+              data-testid="planner-add-task-submit"
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-sm cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -611,6 +985,12 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
                     const prio = getPriorityBadge(task.priority);
                     const modTitle = moduleTitleMap.get(task.moduleId) ?? task.moduleId;
                     const formattedTime = sanitizeScheduleTime(task.dueTime);
+                    const targetBadgeLabel = getTargetBadgeLabel(task);
+                    const hasLinkedAction = Boolean(
+                      onOpenTaskTarget &&
+                        (task.targetMaterialId || task.targetType === 'flashcards' || task.targetType === 'td')
+                    );
+
                     return (
                       <div
                         key={task.id}
@@ -664,6 +1044,17 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
                               <span className="font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
                                 {getKindLabel(task.kind)}
                               </span>
+                              {targetBadgeLabel && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/70 px-2 py-0.5 rounded-md">
+                                  <FileText className="w-3 h-3" />
+                                  <span className="truncate max-w-[200px]">{targetBadgeLabel}</span>
+                                </span>
+                              )}
+                              {formattedTime && task.notifyOnDevice !== false && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                                  <Bell className="w-3 h-3" />
+                                </span>
+                              )}
                               <span className={`font-semibold border px-2 py-0.5 rounded-md ${prio.cls}`}>
                                 {prio.label}
                               </span>
@@ -671,14 +1062,27 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => onDeleteTask(task.id)}
-                          aria-label={`${dict.deleteFile}: ${task.title}`}
-                          className="self-end sm:self-center w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                          {hasLinkedAction && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenTaskTarget?.(task)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>{dict.plannerOpenLinkedTargetBtn}</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => onDeleteTask(task.id)}
+                            aria-label={`${dict.deleteFile}: ${task.title}`}
+                            className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

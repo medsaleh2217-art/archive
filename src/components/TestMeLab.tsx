@@ -28,6 +28,9 @@ import {
   toggleIdInList,
 } from '../utils/studyLogic';
 import { SourceMaterialSelector } from './SourceMaterialSelector';
+import { MathFormula, MixedMathText } from './MathFormula';
+import { Database, ListChecks, PlayCircle } from 'lucide-react';
+import { isRelationalAlgebraText, looksLikeFormulaBlock } from '../utils/relationalAlgebra';
 
 interface TestMeLabProps {
   challenges: CodeChallenge[];
@@ -41,8 +44,10 @@ interface TestMeLabProps {
   onChallengeSolved: (challengeId: string) => void;
   onChallengeAttempt?: (challenge: CodeChallenge, isCorrect: boolean) => void;
   onOpenSandbox?: (code: string, language: SandboxLanguage, sourceLabel?: string) => void;
+  onOpenRelationalAlgebraStudio?: () => void;
+  onOpenPythonCourse?: () => void;
   onGenerateAiChallenge: (
-    mode: 'fill_blanks' | 'bug_fix',
+    mode: 'fill_blanks' | 'bug_fix' | 'mcq',
     selectedFiles: CohortMaterial[],
     count: number
   ) => void;
@@ -125,20 +130,28 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
   onChallengeSolved,
   onChallengeAttempt,
   onOpenSandbox,
+  onOpenRelationalAlgebraStudio,
+  onOpenPythonCourse,
   onGenerateAiChallenge,
   onOpenUploadTd,
   onBackToSubject,
 }) => {
-  const [mode, setMode] = useState<'fill_blanks' | 'bug_fix'>('fill_blanks');
+  const [mode, setMode] = useState<'fill_blanks' | 'bug_fix' | 'mcq'>('fill_blanks');
   const [selectedTdIds, setSelectedTdIds] = useState<string[]>([]);
   const [questionCount, setQuestionCount] = useState<number>(4);
   const [hasConfirmedSelection, setHasConfirmedSelection] = useState(false);
   const [awaitingFreshSet, setAwaitingFreshSet] = useState(false);
-  const [indexByMode, setIndexByMode] = useState<{ fill_blanks: number; bug_fix: number }>({
+  const [indexByMode, setIndexByMode] = useState<{
+    fill_blanks: number;
+    bug_fix: number;
+    mcq: number;
+  }>({
     fill_blanks: 0,
     bug_fix: 0,
+    mcq: 0,
   });
   const [blankTokens, setBlankTokens] = useState<Array<string | null>>([]);
+  const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [showArabicTranslation, setShowArabicTranslation] = useState(false);
   const prevTopChallengeIdRef = useRef<string | undefined>(challenges[0]?.id);
@@ -188,6 +201,7 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
     } else {
       setBlankTokens([]);
     }
+    setSelectedOptionId(null);
     setSubmitted(false);
     setShowArabicTranslation(false);
   }, [activeChallenge?.id, mode]);
@@ -244,13 +258,42 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
   const handleResetAllBlanks = () => {
     if (!activeChallenge) return;
     setBlankTokens(new Array(activeChallenge.correctTokens.length).fill(null));
+    setSelectedOptionId(null);
     setSubmitted(false);
+  };
+
+  const isMcqChallenge = Boolean(
+    activeChallenge &&
+      activeChallenge.kind === 'mcq' &&
+      Array.isArray(activeChallenge.mcqOptions) &&
+      activeChallenge.mcqOptions.length > 0
+  );
+
+  const evaluateActive = () => {
+    if (!activeChallenge || !submitted) return null;
+    if (isMcqChallenge) {
+      const ok = Boolean(
+        selectedOptionId &&
+          activeChallenge.correctOptionId &&
+          selectedOptionId === activeChallenge.correctOptionId
+      );
+      return { isCorrect: ok, perBlankCorrect: [ok] };
+    }
+    return evaluateCodeChallenge(activeChallenge, blankTokens);
   };
 
   const handleCheck = () => {
     if (!activeChallenge) return;
     setSubmitted(true);
-    const result = evaluateCodeChallenge(activeChallenge, blankTokens);
+    const result = isMcqChallenge
+      ? {
+          isCorrect: Boolean(
+            selectedOptionId &&
+              activeChallenge.correctOptionId &&
+              selectedOptionId === activeChallenge.correctOptionId
+          ),
+        }
+      : evaluateCodeChallenge(activeChallenge, blankTokens);
     onChallengeAttempt?.(activeChallenge, result.isCorrect);
     if (result.isCorrect) {
       onChallengeSolved(activeChallenge.id);
@@ -273,13 +316,24 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
     }));
   };
 
-  const evaluation =
-    activeChallenge && submitted ? evaluateCodeChallenge(activeChallenge, blankTokens) : null;
+  const evaluation = evaluateActive();
 
-  const allFilled =
+  const allFilled = isMcqChallenge
+    ? Boolean(selectedOptionId)
+    : Boolean(
+        activeChallenge &&
+          blankTokens.length === activeChallenge.correctTokens.length &&
+          blankTokens.every((t) => t !== null && t.length > 0)
+      );
+
+  const isActiveRa = Boolean(
     activeChallenge &&
-    blankTokens.length === activeChallenge.correctTokens.length &&
-    blankTokens.every((t) => t !== null && t.length > 0);
+      (activeChallenge.isRelationalAlgebra ||
+        Boolean(activeChallenge.latexFormula?.trim()) ||
+        isRelationalAlgebraText(activeChallenge.codeTemplate) ||
+        isRelationalAlgebraText(activeChallenge.languageLabel) ||
+        isRelationalAlgebraText(activeChallenge.sourceTdTitle))
+  );
 
   const solvedInModule = challenges.filter((c) => solvedChallengeIds.includes(c.id)).length;
   const progressPct =
@@ -445,7 +499,7 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
             <button
               type="button"
               onClick={() => setMode('bug_fix')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 mode === 'bug_fix'
                   ? 'bg-[#2B8AE8] text-white'
                   : 'text-slate-300 hover:text-white'
@@ -454,7 +508,44 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
               <Wrench className="w-3.5 h-3.5" />
               <span>{dict.testMeModeBugFix}</span>
             </button>
+            <button
+              type="button"
+              data-testid="testme-mode-mcq-btn"
+              onClick={() => setMode('mcq')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                mode === 'mcq'
+                  ? 'bg-[#2B8AE8] text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <ListChecks className="w-3.5 h-3.5" />
+              <span>{dict.testMeModeMcq}</span>
+            </button>
           </div>
+
+          {onOpenRelationalAlgebraStudio && (
+            <button
+              type="button"
+              data-testid="testme-open-ra-studio-btn"
+              onClick={onOpenRelationalAlgebraStudio}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-100 bg-[#1B2533] border border-[#324359] rounded-xl hover:bg-[#243244] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Database className="w-3.5 h-3.5 text-slate-300" />
+              <span>{dict.raOpenStudioFromQuizBtn}</span>
+            </button>
+          )}
+
+          {onOpenPythonCourse && (
+            <button
+              type="button"
+              data-testid="testme-open-python-course-btn"
+              onClick={onOpenPythonCourse}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 border border-amber-300 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <PlayCircle className="w-3.5 h-3.5" />
+              <span>{dict.pythonCourseOpenFromQuizBtn}</span>
+            </button>
+          )}
 
           {hasConfirmedSelection && (
             <button
@@ -670,13 +761,13 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
                   </div>
                 </div>
               </div>
-              <p
+              <div
                 data-testid="testme-prompt-text"
                 dir={challengeTexts?.isArabic ? 'rtl' : 'ltr'}
                 className="text-sm sm:text-base font-medium text-slate-100 leading-relaxed"
               >
-                {challengeTexts?.promptText}
-              </p>
+                <MixedMathText text={challengeTexts?.promptText ?? ''} />
+              </div>
             </div>
             <MentorAvatar mood={mentorMood} />
           </div>
@@ -696,84 +787,183 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
             </div>
           )}
 
-          {/* Mimo-style Dark Code Card */}
-          <div className="bg-[#1D2836] border border-[#2D3C50] rounded-2xl overflow-hidden shadow-lg">
-            <div
-              className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#2A384A] text-xs font-mono text-slate-300"
-              dir="ltr"
-            >
-              <span className="text-slate-400">
-                {solvedChallengeIds.includes(activeChallenge.id) ? dict.testMeSolvedStatus : ''}
-              </span>
-              <div className="flex items-center gap-2.5">
-                {onOpenSandbox && (
-                  <button
-                    type="button"
-                    data-testid="testme-run-sandbox-btn"
-                    onClick={() => {
-                      const assembledCode = activeChallenge.codeTemplate.replace(
-                        /___(\d+)___/g,
-                        (_, idxStr) => {
-                          const idx = Number.parseInt(idxStr, 10) - 1;
-                          return blankTokens[idx] ?? activeChallenge.correctTokens[idx] ?? '';
-                        }
-                      );
-                      onOpenSandbox(
-                        assembledCode,
-                        detectSandboxLanguage({ moduleLang: activeChallenge.languageLabel }),
-                        activeChallenge.sourceTdTitle
-                      );
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-sans font-semibold transition-colors cursor-pointer"
-                  >
-                    <Play className="w-3 h-3" />
-                    <span>{dict.sandboxRunInSandboxBtn}</span>
-                  </button>
+          {/* MCQ Mode (Question -> Boxed Formula OR Boxed Formula -> Question) */}
+          {isMcqChallenge && activeChallenge.mcqOptions ? (
+            <div className="space-y-4">
+              {activeChallenge.format === 'mcq_meaning' &&
+                (activeChallenge.latexFormula || activeChallenge.codeTemplate) && (
+                  <div className="bg-[#0B121B] border border-blue-500/45 rounded-2xl p-5 text-white shadow-lg overflow-x-auto">
+                    <MathFormula
+                      latex={activeChallenge.latexFormula || activeChallenge.codeTemplate}
+                      displayMode
+                      boxed
+                      className="text-base sm:text-lg"
+                    />
+                  </div>
                 )}
-                <span className="font-semibold text-slate-200">{activeChallenge.languageLabel}</span>
+
+              <p className="text-xs font-medium text-slate-400 text-center">
+                {activeChallenge.format === 'mcq_meaning'
+                  ? dict.testMeMcqChooseMeaningHint
+                  : dict.testMeMcqChooseFormulaHint}
+              </p>
+
+              <div className="grid grid-cols-1 gap-3">
+                {activeChallenge.mcqOptions.map((opt, idx) => {
+                  const isPicked = selectedOptionId === opt.id;
+                  const isRight = activeChallenge.correctOptionId === opt.id;
+                  let optStyle =
+                    'bg-[#1B2533] border-[#304055] text-slate-100 hover:border-blue-400 hover:bg-[#223043]';
+                  if (submitted) {
+                    if (isRight) {
+                      optStyle = 'bg-emerald-950/75 border-emerald-400 text-emerald-100';
+                    } else if (isPicked && !isRight) {
+                      optStyle = 'bg-red-950/75 border-red-400 text-red-100';
+                    } else {
+                      optStyle = 'bg-[#17202D] border-[#253244] text-slate-400 opacity-65';
+                    }
+                  } else if (isPicked) {
+                    optStyle = 'bg-[#1D3549] border-blue-400 text-white shadow-md';
+                  }
+
+                  const optionFormula =
+                    opt.latex?.trim() ||
+                    (looksLikeFormulaBlock(opt.textFr) ? opt.textFr : '');
+                  const labelText =
+                    showArabicTranslation && opt.textAr?.trim() ? opt.textAr : opt.textFr;
+
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={submitted}
+                      data-testid={`testme-mcq-option-${idx}`}
+                      onClick={() => setSelectedOptionId(opt.id)}
+                      className={`w-full text-start rounded-2xl border-2 px-4 py-3.5 transition-all cursor-pointer flex items-start gap-3 ${optStyle}`}
+                    >
+                      <span
+                        dir="ltr"
+                        className="w-7 h-7 rounded-lg bg-slate-900/60 border border-current/25 text-xs font-mono font-bold flex items-center justify-center shrink-0 mt-0.5"
+                      >
+                        {String.fromCharCode(65 + idx)}
+                      </span>
+                      <div className="flex-1 min-w-0 overflow-x-auto">
+                        {optionFormula ? (
+                          <MathFormula
+                            latex={optionFormula}
+                            displayMode
+                            boxed
+                            className="text-sm sm:text-base"
+                          />
+                        ) : (
+                          <div dir={showArabicTranslation && opt.textAr ? 'rtl' : 'ltr'} className="text-sm leading-relaxed font-medium">
+                            <MixedMathText text={labelText} />
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
+          ) : (
+            <>
+              {/* Mimo-style Dark Code / Formula Card */}
+              <div className="bg-[#1D2836] border border-[#2D3C50] rounded-2xl overflow-hidden shadow-lg">
+                <div
+                  className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#2A384A] text-xs font-mono text-slate-300"
+                  dir="ltr"
+                >
+                  <span className="text-slate-400">
+                    {solvedChallengeIds.includes(activeChallenge.id) ? dict.testMeSolvedStatus : ''}
+                  </span>
+                  <div className="flex items-center gap-2.5">
+                    {onOpenSandbox && !isActiveRa && (
+                      <button
+                        type="button"
+                        data-testid="testme-run-sandbox-btn"
+                        onClick={() => {
+                          const assembledCode = activeChallenge.codeTemplate.replace(
+                            /___(\d+)___/g,
+                            (_, idxStr) => {
+                              const idx = Number.parseInt(idxStr, 10) - 1;
+                              return blankTokens[idx] ?? activeChallenge.correctTokens[idx] ?? '';
+                            }
+                          );
+                          onOpenSandbox(
+                            assembledCode,
+                            detectSandboxLanguage({ moduleLang: activeChallenge.languageLabel }),
+                            activeChallenge.sourceTdTitle
+                          );
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-sans font-semibold transition-colors cursor-pointer"
+                      >
+                        <Play className="w-3 h-3" />
+                        <span>{dict.sandboxRunInSandboxBtn}</span>
+                      </button>
+                    )}
+                    <span className="font-semibold text-slate-200">
+                      {activeChallenge.languageLabel}
+                    </span>
+                  </div>
+                </div>
 
-            <div
-              className="bg-[#0E151F] px-4 py-5 font-mono text-xs sm:text-sm text-slate-100 overflow-x-auto space-y-1"
-              dir="ltr"
-            >
-              {renderLineByLineCode(activeChallenge)}
-            </div>
-          </div>
+                {activeChallenge.latexFormula && isActiveRa && (
+                  <div className="bg-[#0B121B] border-b border-[#2A384A] px-4 py-4 text-white">
+                    <MathFormula
+                      latex={activeChallenge.latexFormula.replace(/___(\d+)___/g, (_, idxStr) => {
+                        const idx = Number.parseInt(idxStr, 10) - 1;
+                        return blankTokens[idx] ?? '\\;\\square\\;';
+                      })}
+                      displayMode
+                      boxed
+                      className="text-sm sm:text-base"
+                    />
+                  </div>
+                )}
 
-          {/* Interactive Word Bank Chips */}
-          <div className="space-y-2.5">
-            <p className="text-xs font-medium text-slate-400 text-center">
-              {dict.testMeWordBankTitle}
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-3" dir="ltr">
-              {activeChallenge.wordBank.map((token, idx) => {
-                const totalUsedForToken = usedCounts.get(token) ?? 0;
-                const prevSeen = seenCounts.get(token) ?? 0;
-                seenCounts.set(token, prevSeen + 1);
-                const isAlreadyPlaced = prevSeen < totalUsedForToken;
+                <div
+                  className="bg-[#0E151F] px-4 py-5 font-mono text-xs sm:text-sm text-slate-100 overflow-x-auto space-y-1"
+                  dir="ltr"
+                >
+                  {renderLineByLineCode(activeChallenge)}
+                </div>
+              </div>
 
-                return (
-                  <motion.button
-                    key={`${token}-${idx}`}
-                    type="button"
-                    whileHover={{ y: -2 }}
-                    whileTap={{ scale: 0.94 }}
-                    disabled={submitted || isAlreadyPlaced}
-                    onClick={() => handleTokenPick(token)}
-                    className={`px-5 py-2.5 rounded-xl border-2 font-mono text-sm font-semibold transition-colors ${
-                      isAlreadyPlaced
-                        ? 'bg-[#17202D] border-[#253244] text-slate-600 opacity-45'
-                        : 'bg-[#1B2533] border-[#304055] text-emerald-400 hover:border-blue-400 hover:bg-[#223043]'
-                    }`}
-                  >
-                    {token}
-                  </motion.button>
-                );
-              })}
-            </div>
-          </div>
+              {/* Interactive Word Bank Chips */}
+              <div className="space-y-2.5">
+                <p className="text-xs font-medium text-slate-400 text-center">
+                  {dict.testMeWordBankTitle}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3" dir="ltr">
+                  {activeChallenge.wordBank.map((token, idx) => {
+                    const totalUsedForToken = usedCounts.get(token) ?? 0;
+                    const prevSeen = seenCounts.get(token) ?? 0;
+                    seenCounts.set(token, prevSeen + 1);
+                    const isAlreadyPlaced = prevSeen < totalUsedForToken;
+
+                    return (
+                      <motion.button
+                        key={`${token}-${idx}`}
+                        type="button"
+                        whileHover={{ y: -2 }}
+                        whileTap={{ scale: 0.94 }}
+                        disabled={submitted || isAlreadyPlaced}
+                        onClick={() => handleTokenPick(token)}
+                        className={`px-5 py-2.5 rounded-xl border-2 font-mono text-sm font-semibold transition-colors ${
+                          isAlreadyPlaced
+                            ? 'bg-[#17202D] border-[#253244] text-slate-600 opacity-45'
+                            : 'bg-[#1B2533] border-[#304055] text-emerald-400 hover:border-blue-400 hover:bg-[#223043]'
+                        }`}
+                      >
+                        {token}
+                      </motion.button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Feedback Explanation Drawer */}
           <AnimatePresence>
@@ -819,16 +1009,28 @@ export const TestMeLab: React.FC<TestMeLabProps> = ({
                     </button>
                   )}
                 </div>
-                <p
+                <div
                   data-testid="testme-explanation-text"
                   dir={challengeTexts?.isArabic ? 'rtl' : 'ltr'}
                   className="text-sm leading-7 text-slate-100"
                 >
-                  {challengeTexts?.explanationText}
-                </p>
-                {!evaluation.isCorrect && (
+                  <MixedMathText text={challengeTexts?.explanationText ?? ''} />
+                </div>
+                {!evaluation.isCorrect && !isMcqChallenge && (
                   <div className="text-xs font-mono text-emerald-300 pt-1" dir="ltr">
                     Solution : {activeChallenge.correctTokens.join(' · ')}
+                  </div>
+                )}
+                {isActiveRa && activeChallenge.latexFormula && !isMcqChallenge && (
+                  <div className="bg-[#0B121B] border border-emerald-500/30 rounded-xl p-3 text-white mt-2">
+                    <MathFormula
+                      latex={activeChallenge.latexFormula.replace(/___(\d+)___/g, (_, idxStr) => {
+                        const idx = Number.parseInt(idxStr, 10) - 1;
+                        return activeChallenge.correctTokens[idx] ?? '';
+                      })}
+                      displayMode
+                      boxed
+                    />
                   </div>
                 )}
               </motion.div>

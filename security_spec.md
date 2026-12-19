@@ -1,12 +1,12 @@
 # Security Specification & Invariants
 
 ## 1. Data Invariants
-1. A `UserProfile` at `/users/{userId}` can only be read, created, or updated by the verified authenticated user whose `request.auth.uid == userId` (or read by the verified Admin `medsaleh2217@gmail.com`).
+1. A `UserProfile` at `/users/{userId}` can only be read, created, or updated by the authenticated user (`isSignedIn()`) whose `request.auth.uid == userId` (or read by the verified Admin `medsaleh2217@gmail.com`).
 2. `StudyProgress` documents at `/users/{userId}/progress/{moduleId}` belong strictly to `{userId}` (`ownerId == userId == request.auth.uid`), and `masteredCardIds` / `solvedChallengeIds` are bounded to max 100 entries.
-3. A `CohortMaterial` at `/materials/{materialId}` must have `ownerId == request.auth.uid` on create, `ownerId` and `createdAt` immutable on update, bounded strings (`content <= 80000`, `title <= 160`), and valid enum values (`category` in `['cours', 'td', 'devoir', 'examen']`, `fileType` in `['markdown', 'code', 'text', 'pdf']`, `visibility` in `['cohort', 'private']`, `status` in `['approved', 'pending', 'rejected']`).
-4. Moderation Invariant: Only the verified Admin (`request.auth.token.email_verified == true && request.auth.token.email.lower() == 'medsaleh2217@gmail.com'`) can create a material directly with `status == 'approved'` or change `status` to `'approved'` / `'rejected'`. Regular verified users MUST create materials with `status == 'pending'`.
+3. A `CohortMaterial` at `/materials/{materialId}` must have `ownerId == request.auth.uid` on create, `ownerId` and `createdAt` immutable on update, bounded strings (`content <= 80000`, `title <= 160`), and valid enum values (`category` in `['cours', 'td', 'devoir', 'examen']`, `fileType` in `['markdown', 'code', 'text', 'pdf', 'image']`, `visibility` in `['cohort', 'private']`, `status` in `['approved', 'pending', 'rejected']`).
+4. Moderation Invariant: Only the verified Admin (`request.auth.token.email_verified == true && request.auth.token.email.lower() == 'medsaleh2217@gmail.com'`) can create a material directly with `status == 'approved'` or change `status` to `'approved'` / `'rejected'`. Regular authenticated users (via Google or Email/Password without forced verification) MUST create materials with `status == 'pending'`.
 5. Public Read Scope: Unauthenticated visitors and students can only read `/materials/{materialId}` where `visibility == 'cohort' && status == 'approved'`. Owners can additionally read their own `pending`, `rejected`, or `private` documents; Admin can read all documents.
-6. Binary PDF Chunks at `/materials/{materialId}/chunks/{chunkId}` enforce strict payload bounds (`data <= 700000` base64 chars, `index` 0..99) and inherit visibility/write permissions from their parent `/materials/{materialId}` document.
+6. Binary PDF & Image Chunks at `/materials/{materialId}/chunks/{chunkId}` enforce strict payload bounds (`data <= 700000` base64 chars, `index` 0..99) and inherit visibility/write permissions from their parent `/materials/{materialId}` document.
 7. Subject Logos at `/moduleLogos/{moduleId}` are publicly readable when `isPublic == true`, and can only be created, updated, or deleted by the verified Admin (`medsaleh2217@gmail.com`).
 8. Server timestamps (`request.time`) are enforced on `createdAt` and `updatedAt`.
 

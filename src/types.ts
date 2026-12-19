@@ -107,12 +107,25 @@ export interface FlashcardItem {
   backAr: string;
   backFr: string;
   codeSnippet?: string;
+  formulaLatex?: string;
   sourceRef: string;
+}
+
+export interface ChallengeMcqOption {
+  id: string;
+  textFr: string;
+  textAr?: string;
+  latex?: string;
 }
 
 export interface CodeChallenge {
   id: string;
-  kind: 'fill_blanks' | 'bug_fix';
+  kind: 'fill_blanks' | 'bug_fix' | 'mcq';
+  format?: 'code_slots' | 'mcq_formula' | 'mcq_meaning';
+  isRelationalAlgebra?: boolean;
+  latexFormula?: string;
+  mcqOptions?: ChallengeMcqOption[];
+  correctOptionId?: string;
   moduleId: string;
   sourceTdTitle: string;
   sourceMaterialIds?: string[];
@@ -155,6 +168,7 @@ export interface StudyNoteItem {
 
 export type StudyTaskPriority = 'high' | 'medium' | 'normal';
 export type StudyTaskKind = 'cours' | 'td' | 'devoir' | 'examen' | 'revision';
+export type StudyTaskTargetType = 'general' | 'material' | 'td' | 'flashcards';
 
 export interface StudyTaskItem {
   id: string;
@@ -165,6 +179,10 @@ export interface StudyTaskItem {
   durationMinutes?: number;
   priority: StudyTaskPriority;
   kind: StudyTaskKind;
+  targetType?: StudyTaskTargetType;
+  targetMaterialId?: string;
+  targetMaterialTitle?: string;
+  notifyOnDevice?: boolean;
   completed: boolean;
   createdAtMs: number;
 }

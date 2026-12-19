@@ -30,6 +30,7 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Admin access strictly requires a verified email to prevent unverified spoofing
     function isAdmin() {
       return isVerifiedUser()
         && request.auth.token.email is string
@@ -170,13 +171,11 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId)
-        && isVerifiedUser()
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
-        && isVerifiedUser()
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
@@ -190,13 +189,11 @@ service cloud.firestore {
         allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isValidId(userId)
           && isValidId(moduleId)
-          && isVerifiedUser()
           && isOwner(userId)
           && isValidStudyProgress(incoming(), userId, moduleId)
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId)
           && isValidId(moduleId)
-          && isVerifiedUser()
           && isOwner(userId)
           && isValidStudyProgress(incoming(), userId, moduleId)
           && incoming().ownerId == existing().ownerId
@@ -234,7 +231,7 @@ service cloud.firestore {
           || (isSignedIn() && resource.data.ownerId == request.auth.uid)
         );
       allow create: if isValidId(materialId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidCohortMaterial(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
@@ -248,7 +245,7 @@ service cloud.firestore {
           )
         );
       allow update: if isValidId(materialId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidCohortMaterial(incoming())
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
@@ -275,12 +272,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isValidId(materialId)
-        && isVerifiedUser()
-        && (
-          isAdmin()
-          || (existing().ownerId == request.auth.uid && existing().status != 'approved')
-        );
+      allow delete: if isValidId(materialId) && isAdmin();
 
       match /chunks/{chunkId} {
         allow get: if isValidId(materialId) && isValidId(chunkId)
@@ -319,7 +311,7 @@ service cloud.firestore {
           );
         allow create: if isValidId(materialId)
           && isValidId(chunkId)
-          && isVerifiedUser()
+          && isSignedIn()
           && isValidMaterialChunk(incoming(), materialId)
           && incoming().createdAt == request.time
           && (
@@ -332,14 +324,7 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(materialId)
           && isValidId(chunkId)
-          && isVerifiedUser()
-          && (
-            isAdmin()
-            || (
-              parentMaterialExists(materialId)
-              && parentMaterial(materialId).ownerId == request.auth.uid
-            )
-          );
+          && isAdmin();
       }
     }
 

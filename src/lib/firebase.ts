@@ -4,8 +4,6 @@ import {
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
-  reload,
-  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -166,18 +164,7 @@ export async function signUpWithEmail(
   if (cleanName) {
     await updateProfile(result.user, { displayName: cleanName });
   }
-  await sendEmailVerification(result.user);
   return result.user;
-}
-
-export async function resendVerificationEmail(user: User): Promise<void> {
-  await sendEmailVerification(user);
-}
-
-export async function reloadCurrentUser(): Promise<User | null> {
-  if (!auth.currentUser) return null;
-  await reload(auth.currentUser);
-  return auth.currentUser;
 }
 
 export async function sendPasswordReset(email: string): Promise<void> {
@@ -189,7 +176,7 @@ export async function signOutUser(): Promise<void> {
 }
 
 export async function syncUserProfile(user: User, preferredLang: UiLang): Promise<void> {
-  if (!user.emailVerified) return;
+  if (!user?.uid) return;
   const path = `users/${user.uid}`;
   const cleanName = (user.displayName || user.email?.split('@')[0] || 'Étudiant').slice(0, 100);
   try {

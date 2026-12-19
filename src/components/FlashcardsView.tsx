@@ -31,6 +31,8 @@ import {
   toggleIdInList,
 } from '../utils/studyLogic';
 import { SourceMaterialSelector } from './SourceMaterialSelector';
+import { MathFormula, MixedMathText } from './MathFormula';
+import { looksLikeFormulaBlock } from '../utils/relationalAlgebra';
 
 interface FlashcardsViewProps {
   cards: FlashcardItem[];
@@ -477,7 +479,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
 
                 <div className="py-6 ltr-academic text-left" dir="ltr">
                   <h2 className="text-xl sm:text-2xl font-bold text-white leading-relaxed text-balance">
-                    {activeCard.frontFr}
+                    <MixedMathText text={activeCard.frontFr} />
                   </h2>
                 </div>
 
@@ -517,17 +519,33 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                 </div>
 
                 <div className="py-4 space-y-4 w-full">
-                  <p className="text-base sm:text-lg leading-7 text-slate-100 font-medium">
-                    {uiLang === 'ar' ? activeCard.backAr : activeCard.backFr}
-                  </p>
-                  {activeCard.codeSnippet && (
-                    <pre
-                      className="bg-[#0C121B] border border-[#27364B] text-emerald-300 rounded-xl p-3.5 text-xs font-mono overflow-x-auto"
+                  <div className="text-base sm:text-lg leading-7 text-slate-100 font-medium">
+                    <MixedMathText text={uiLang === 'ar' ? activeCard.backAr : activeCard.backFr} />
+                  </div>
+                  {(activeCard.formulaLatex?.trim() ||
+                    (activeCard.codeSnippet && looksLikeFormulaBlock(activeCard.codeSnippet))) && (
+                    <div
+                      className="bg-[#0C121B] border border-blue-500/40 text-cyan-100 rounded-xl p-3.5 overflow-x-auto"
                       dir="ltr"
                     >
-                      <code>{activeCard.codeSnippet}</code>
-                    </pre>
+                      <MathFormula
+                        latex={activeCard.formulaLatex?.trim() || activeCard.codeSnippet || ''}
+                        displayMode
+                        boxed
+                        className="text-sm sm:text-base"
+                      />
+                    </div>
                   )}
+                  {activeCard.codeSnippet &&
+                    !activeCard.formulaLatex?.trim() &&
+                    !looksLikeFormulaBlock(activeCard.codeSnippet) && (
+                      <pre
+                        className="bg-[#0C121B] border border-[#27364B] text-emerald-300 rounded-xl p-3.5 text-xs font-mono overflow-x-auto"
+                        dir="ltr"
+                      >
+                        <code>{activeCard.codeSnippet}</code>
+                      </pre>
+                    )}
                 </div>
 
                 <div className="text-xs text-slate-400">
