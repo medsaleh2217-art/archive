@@ -35,8 +35,10 @@ import {
   resolveSelectedMaterials,
 } from '../utils/studyLogic';
 import { SourceMaterialSelector } from './SourceMaterialSelector';
+import { ArchPresentationStage } from './ArchPresentationStage';
 
 interface PodcastViewProps {
+  moduleId?: string;
   episode: PodcastEpisode | null;
   sourceFiles: CohortMaterial[];
   subjectTitleFr: string;
@@ -72,6 +74,7 @@ function formatTimeSec(totalSec: number): string {
 }
 
 export const PodcastView: React.FC<PodcastViewProps> = ({
+  moduleId,
   episode,
   sourceFiles,
   subjectTitleFr,
@@ -110,6 +113,7 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const showArabicText = activeDisplayLang === 'ar';
+  const isArchMode = moduleId === 'arch' || episode?.moduleId === 'arch';
   const turns = episode?.turns ?? [];
   const activeAudio = useMemo(
     () => resolvePodcastAudioForLang(episode, activeDisplayLang),
@@ -360,9 +364,19 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
 
         <div className="space-y-1.5">
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            {dict.podcastTitle}
+            {isArchMode
+              ? uiLang === 'ar'
+                ? 'المختبر الافتراضي 3D — بنية الحاسوب'
+                : 'Laboratoire virtuel 3D — Architecture des ordinateurs'
+              : dict.podcastTitle}
           </h1>
-          <p className="text-sm text-slate-500">{dict.podcastSubtitle}</p>
+          <p className="text-sm text-slate-500">
+            {isArchMode
+              ? uiLang === 'ar'
+                ? 'عرض جامعي واضح ومريح للعين مع مجسم ثلاثي الأبعاد تفاعلي، شرح صوتي مفصل (3–4+ دقائق بسرعة 1x)، ومصطلحات فرنسية مستخرجة حرفياً من ملفاتك المرفوعة.'
+                : 'Présentation claire avec simulation 3D interactive, explication détaillée (3–4+ min à 1x) et terminologie française extraite mot pour mot de vos documents.'
+              : dict.podcastSubtitle}
+          </p>
           <p className="text-xs font-semibold text-blue-600 ltr-academic" dir="ltr">
             {subjectTitleFr}
           </p>
@@ -527,7 +541,19 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-700 hover:to-blue-700 disabled:opacity-60 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <RefreshCw className={`w-4 h-4 ${isGenerating ? 'animate-spin' : ''}`} />
-                <span>{isGenerating ? dict.podcastGenerating : dict.podcastGenerateBtn}</span>
+                <span>
+                  {isGenerating
+                    ? isArchMode
+                      ? uiLang === 'ar'
+                        ? 'جاري إنشاء العرض...'
+                        : 'Génération...'
+                      : dict.podcastGenerating
+                    : isArchMode
+                    ? uiLang === 'ar'
+                      ? 'إنشاء عرض تقديمي مفصل'
+                      : 'Générer la présentation'
+                    : dict.podcastGenerateBtn}
+                </span>
               </button>
             </div>
           </div>
@@ -601,7 +627,15 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
         </section>
       ) : (
         <div className="space-y-6">
-          {/* Interactive Dark Studio Video-Slide & Audio Player */}
+          {isArchMode ? (
+            <ArchPresentationStage
+              episode={episode}
+              activeDisplayLang={activeDisplayLang}
+              onSwitchLang={handleSwitchEpisodeLang}
+              onActiveSlideChange={setActiveTurnIdx}
+            />
+          ) : (
+          /* Interactive Dark Studio Video-Slide & Audio Player */
           <section className="bg-[#0F1622] border border-[#243244] text-slate-100 rounded-3xl p-5 sm:p-8 shadow-xl space-y-6">
             {activeAudio.audioUrl && (
               <audio
@@ -884,59 +918,16 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
               )}
             </div>
           </section>
+          )}
 
           {/* Transcript Chapters + Exam Takeaways */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <section className="lg:col-span-2 bg-white/95 rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card space-y-3">
-              <h3 className="text-base font-bold text-slate-900">{dict.podcastTranscriptTitle}</h3>
-              <div className="space-y-2.5 max-h-[460px] overflow-y-auto pe-1">
-                {turns.map((turn, idx) => {
-                  const isActive = idx === activeTurnIdx;
-                  return (
-                    <button
-                      key={turn.id}
-                      type="button"
-                      onClick={() => void handleJumpToTurn(idx)}
-                      className={`w-full text-start p-3.5 rounded-2xl border transition-all cursor-pointer space-y-1 ${
-                        isActive
-                          ? 'bg-violet-50/90 border-violet-300 shadow-xs'
-                          : 'bg-slate-50/70 border-slate-200/80 hover:bg-white hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span
-                          className={`font-bold ${
-                            turn.speaker === 'Prof' ? 'text-blue-700' : 'text-violet-700'
-                          }`}
-                        >
-                          {showArabicText
-                            ? turn.speaker === 'Prof'
-                              ? 'الأستاذ'
-                              : 'الطالب'
-                            : turn.speaker === 'Prof'
-                            ? 'Professeur'
-                            : 'Étudiant'}{' '}
-                          · {showArabicText ? turn.chapterTitleAr : turn.chapterTitleFr}
-                        </span>
-                        <span className="font-mono text-[11px] text-slate-400" dir="ltr">
-                          #{idx + 1}
-                        </span>
-                      </div>
-                      <p
-                        className="text-xs sm:text-sm text-slate-700 leading-relaxed"
-                        dir={showArabicText ? 'rtl' : 'ltr'}
-                      >
-                        {showArabicText ? turn.textAr : turn.textFr}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section className="bg-white/95 rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card space-y-3 h-fit">
+          {isArchMode ? (
+            <section className="bg-white/95 rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card space-y-3">
               <h3 className="text-base font-bold text-slate-900">{dict.podcastTakeawaysTitle}</h3>
-              <ul className="space-y-2.5" dir={showArabicText ? 'rtl' : 'ltr'}>
+              <ul
+                className="grid grid-cols-1 md:grid-cols-2 gap-2.5"
+                dir={showArabicText ? 'rtl' : 'ltr'}
+              >
                 {(showArabicText ? episode.keyTakeawaysAr : episode.keyTakeawaysFr).map(
                   (point, idx) => (
                     <li
@@ -950,7 +941,73 @@ export const PodcastView: React.FC<PodcastViewProps> = ({
                 )}
               </ul>
             </section>
-          </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <section className="lg:col-span-2 bg-white/95 rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card space-y-3">
+                <h3 className="text-base font-bold text-slate-900">{dict.podcastTranscriptTitle}</h3>
+                <div className="space-y-2.5 max-h-[460px] overflow-y-auto pe-1">
+                  {turns.map((turn, idx) => {
+                    const isActive = idx === activeTurnIdx;
+                    return (
+                      <button
+                        key={turn.id}
+                        type="button"
+                        onClick={() => void handleJumpToTurn(idx)}
+                        className={`w-full text-start p-3.5 rounded-2xl border transition-all cursor-pointer space-y-1 ${
+                          isActive
+                            ? 'bg-violet-50/90 border-violet-300 shadow-xs'
+                            : 'bg-slate-50/70 border-slate-200/80 hover:bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span
+                            className={`font-bold ${
+                              turn.speaker === 'Prof' ? 'text-blue-700' : 'text-violet-700'
+                            }`}
+                          >
+                            {showArabicText
+                              ? turn.speaker === 'Prof'
+                                ? 'الأستاذ'
+                                : 'الطالب'
+                              : turn.speaker === 'Prof'
+                              ? 'Professeur'
+                              : 'Étudiant'}{' '}
+                            · {showArabicText ? turn.chapterTitleAr : turn.chapterTitleFr}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-400" dir="ltr">
+                            #{idx + 1}
+                          </span>
+                        </div>
+                        <p
+                          className="text-xs sm:text-sm text-slate-700 leading-relaxed"
+                          dir={showArabicText ? 'rtl' : 'ltr'}
+                        >
+                          {showArabicText ? turn.textAr : turn.textFr}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="bg-white/95 rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card space-y-3 h-fit">
+                <h3 className="text-base font-bold text-slate-900">{dict.podcastTakeawaysTitle}</h3>
+                <ul className="space-y-2.5" dir={showArabicText ? 'rtl' : 'ltr'}>
+                  {(showArabicText ? episode.keyTakeawaysAr : episode.keyTakeawaysFr).map(
+                    (point, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 leading-relaxed bg-emerald-50/60 border border-emerald-200/70 rounded-xl p-3"
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <span>{point}</span>
+                      </li>
+                    )
+                  )}
+                </ul>
+              </section>
+            </div>
+          )}
           {/* Interactive Quick Question Inside Podcast */}
           <section
             data-testid="podcast-ask-section"

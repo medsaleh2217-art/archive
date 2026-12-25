@@ -207,6 +207,37 @@ export type PodcastEngine = 'mistral' | 'gemini';
 
 export type PodcastLang = 'ar' | 'fr';
 
+export type ArchVisualType =
+  | 'ram'
+  | 'cpu'
+  | 'buses'
+  | 'hierarchy'
+  | 'ieee754'
+  | 'binary'
+  | 'logic_gates'
+  | 'karnaugh'
+  | 'rom'
+  | 'overview';
+
+export interface ArchTermFromDoc {
+  fr: string;
+  ar: string;
+  anchor?:
+    | 'case'
+    | 'motherboard'
+    | 'cpu'
+    | 'uc'
+    | 'ual'
+    | 'registers'
+    | 'ram'
+    | 'rom'
+    | 'ssd'
+    | 'chipset'
+    | 'bus_data'
+    | 'bus_addr'
+    | 'bus_ctrl';
+}
+
 export interface PodcastTurn {
   id: string;
   speaker: 'Prof' | 'Etudiant';
@@ -217,6 +248,16 @@ export interface PodcastTurn {
   slideBulletFr: string;
   slideBulletAr: string;
   codeOrFormula?: string;
+  visualType?: ArchVisualType;
+  functionsAr?: string[];
+  functionsFr?: string[];
+  rulesAr?: string[];
+  rulesFr?: string[];
+  exampleAr?: string;
+  exampleFr?: string;
+  termsFromDoc?: ArchTermFromDoc[];
+  sourceFileRef?: string;
+  estimatedSeconds?: number;
 }
 
 export interface PodcastEpisode {

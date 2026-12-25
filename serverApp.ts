@@ -1449,7 +1449,8 @@ Rules:
   async function callMistralPodcastGenerator(
     apiKey: string,
     corpusText: string,
-    instructionText: string
+    instructionText: string,
+    isArchPresentation = false
   ): Promise<{ parsed: any; modelUsed: string }> {
     const discoveredIds = await discoverMistralModels(apiKey);
     const candidateModels = buildMistralCandidateModels(discoveredIds).slice(0, 2);
@@ -1469,6 +1470,7 @@ Rules:
           body: JSON.stringify({
             model,
             temperature: 0.3,
+            ...(isArchPresentation ? { max_tokens: 6500 } : {}),
             response_format: { type: 'json_object' },
             messages: [
               {
@@ -1477,7 +1479,7 @@ Rules:
               },
             ],
           }),
-          signal: AbortSignal.timeout(9000),
+          signal: AbortSignal.timeout(isArchPresentation ? (IS_VERCEL ? 18000 : 28000) : 9000),
         });
       } catch (fetchErr) {
         lastError = fetchErr instanceof Error ? fetchErr.message : 'Mistral network timeout';
@@ -1522,10 +1524,67 @@ Rules:
 
   async function generatePodcastWithGemini(
     materialList: AiMaterialPayload[],
-    podcastPrompt: string
+    podcastPrompt: string,
+    isArchPresentation = false
   ): Promise<{ parsed: any; sourceTitles: string[]; modelUsed: string }> {
     const built = buildGeminiMaterialParts(materialList);
     const ai = getAiClient();
+
+    const turnProperties: Record<string, any> = {
+      id: { type: Type.STRING },
+      speaker: { type: Type.STRING },
+      chapterTitleFr: { type: Type.STRING },
+      chapterTitleAr: { type: Type.STRING },
+      textFr: { type: Type.STRING },
+      textAr: { type: Type.STRING },
+      slideBulletFr: { type: Type.STRING },
+      slideBulletAr: { type: Type.STRING },
+      codeOrFormula: { type: Type.STRING },
+    };
+
+    const turnRequired = [
+      'id',
+      'speaker',
+      'chapterTitleFr',
+      'chapterTitleAr',
+      'textFr',
+      'textAr',
+      'slideBulletFr',
+      'slideBulletAr',
+    ];
+
+    if (isArchPresentation) {
+      turnProperties.visualType = { type: Type.STRING };
+      turnProperties.functionsAr = { type: Type.ARRAY, items: { type: Type.STRING } };
+      turnProperties.functionsFr = { type: Type.ARRAY, items: { type: Type.STRING } };
+      turnProperties.rulesAr = { type: Type.ARRAY, items: { type: Type.STRING } };
+      turnProperties.rulesFr = { type: Type.ARRAY, items: { type: Type.STRING } };
+      turnProperties.exampleAr = { type: Type.STRING };
+      turnProperties.exampleFr = { type: Type.STRING };
+      turnProperties.sourceFileRef = { type: Type.STRING };
+      turnProperties.termsFromDoc = {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            fr: { type: Type.STRING },
+            ar: { type: Type.STRING },
+            anchor: { type: Type.STRING },
+          },
+          required: ['fr', 'ar'],
+        },
+      };
+      turnProperties.estimatedSeconds = { type: Type.NUMBER };
+      turnRequired.push(
+        'visualType',
+        'functionsAr',
+        'functionsFr',
+        'rulesAr',
+        'rulesFr',
+        'termsFromDoc',
+        'estimatedSeconds'
+      );
+    }
 
     const podcastConfig = {
       thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -1541,27 +1600,8 @@ Rules:
             type: Type.ARRAY,
             items: {
               type: Type.OBJECT,
-              properties: {
-                id: { type: Type.STRING },
-                speaker: { type: Type.STRING },
-                chapterTitleFr: { type: Type.STRING },
-                chapterTitleAr: { type: Type.STRING },
-                textFr: { type: Type.STRING },
-                textAr: { type: Type.STRING },
-                slideBulletFr: { type: Type.STRING },
-                slideBulletAr: { type: Type.STRING },
-                codeOrFormula: { type: Type.STRING },
-              },
-              required: [
-                'id',
-                'speaker',
-                'chapterTitleFr',
-                'chapterTitleAr',
-                'textFr',
-                'textAr',
-                'slideBulletFr',
-                'slideBulletAr',
-              ],
+              properties: turnProperties,
+              required: turnRequired,
             },
           },
           keyTakeawaysFr: { type: Type.ARRAY, items: { type: Type.STRING } },
@@ -1636,8 +1676,90 @@ Rules:
       const requestedEngine = engine === 'gemini' ? 'gemini' : 'mistral';
       const chosenLang: 'ar' | 'fr' = language === 'ar' ? 'ar' : 'fr';
       const cleanedFocus = typeof focusPrompt === 'string' ? focusPrompt.trim().slice(0, 400) : '';
+      const isArchPresentation = moduleId === 'arch';
 
-      const podcastPrompt = `You are producing an in-depth university study podcast & visual explainer storyboard for the DA2I module "${moduleTitleFr}".
+      const validArchVisualTypes = new Set([
+        'ram',
+        'cpu',
+        'buses',
+        'hierarchy',
+        'ieee754',
+        'binary',
+        'logic_gates',
+        'karnaugh',
+        'rom',
+        'overview',
+      ]);
+
+      const podcastPrompt = isArchPresentation
+        ? `You are a distinguished Computer Architecture & Digital Logic professor directing a 3D UNIVERSITY-LEVEL EDUCATIONAL ANIMATION & VIRTUAL LAB ("مختبر افتراضي ثلاثي الأبعاد") for the DA2I module "${moduleTitleFr}".
+Base EVERY definition, hardware interaction, rule, formula, French term, and worked example STRICTLY on the attached uploaded course/TD documents. Do NOT invent unrelated chapters or substitute outside textbook wording.
+${cleanedFocus ? `Student's requested focus topic: "${cleanedFocus}".` : 'Follow the exact structure, concepts, and progression presented in the attached uploaded documents.'}
+
+STRICT UPLOADED-FILE TERMINOLOGY RULE (CRITICAL — ZERO HALLUCINATION):
+- Copy EVERY French academic term, acronym, register name, law name, and definition VERBATIM as it appears in the attached uploaded PDF/slides (exact spelling, accents, capitalization, and wording used by the professor in the uploaded files).
+- NEVER invent, paraphrase, translate back from Arabic, or inject generic textbook terms that do NOT actually appear in the attached documents.
+- For EVERY scene, populate "termsFromDoc" with 3 to 5 EXACT French terms copied verbatim from the attached file(s) discussed on that scene, paired with:
+  * "fr": the exact verbatim French term/acronym from the uploaded document
+  * "ar": its concise, accurate Arabic meaning
+  * "anchor": the closest 3D component anchor strictly from: "case" | "motherboard" | "cpu" | "uc" | "ual" | "registers" | "ram" | "rom" | "ssd" | "chipset" | "bus_data" | "bus_addr" | "bus_ctrl"
+- Populate "sourceFileRef" with the exact filename/title of the uploaded document that this scene is drawn from.
+- Weave those exact verbatim French terms naturally into textAr, functionsAr, rulesAr, and exampleAr (keeping the French term verbatim right beside its Arabic explanation).
+
+MANDATORY 3D LAB DEPTH, SYNCHRONIZATION & DURATION REQUIREMENTS:
+- Produce 8 to 10 exhaustive sequential 3D scenes/slides (ALL with "speaker": "Prof" — calm authoritative university professor lecturing).
+- Total natural spoken duration at normal 1.0x speed MUST be AT LEAST 3 to 4.5 minutes (about 25–35 seconds per scene).
+- EVERY SINGLE SCENE'S voice-over (${chosenLang === 'ar' ? 'textAr' : 'textFr'}) MUST contain 4 to 6 rich, crystal-clear, step-by-step teaching sentences (approximately 450 to 650 characters per scene!) that:
+  1) Visually guide the student to what is shown on the 3D model right now.
+  2) Explain the EXACT function and internal mechanism step by step (never just naming parts!).
+  3) Mention the EXACT verbatim French terms from the uploaded document alongside their Arabic explanation.
+  4) State the exact mathematical/logical rules or formulas from the document (matching rulesAr/rulesFr and codeOrFormula).
+  5) Give a concrete worked numerical/hardware example or common exam trap from the document.
+- For each scene, choose the BEST matching "visualType" strictly from:
+  "ram" | "cpu" | "buses" | "hierarchy" | "ieee754" | "binary" | "logic_gates" | "karnaugh" | "rom" | "overview"
+
+PRIMARY SPOKEN LANGUAGE SELECTED BY STUDENT: ${chosenLang === 'ar' ? 'ARABIC (العربية)' : 'FRENCH (Français)'}.
+- ${
+            chosenLang === 'ar'
+              ? 'Write textAr, titleAr, overviewAr, chapterTitleAr, slideBulletAr, functionsAr, rulesAr, exampleAr, and keyTakeawaysAr as the primary exhaustive Modern Standard Arabic lecture while quoting the exact verbatim French terms from the uploaded documents. Also provide faithful, rich French equivalents in the *Fr fields.'
+              : 'Write textFr, titleFr, overviewFr, chapterTitleFr, slideBulletFr, functionsFr, rulesFr, exampleFr, and keyTakeawaysFr as the primary exhaustive academic French lecture using the exact verbatim terms from the uploaded documents. Also provide faithful, rich Arabic equivalents in the *Ar fields.'
+          }
+
+Return STRICT JSON ONLY (no markdown fences) with this exact shape:
+{
+  "titleFr": "Formal presentation title using terminology from the uploaded files",
+  "titleAr": "عنوان العرض التقديمي بالعربية مع المصطلح الفرنسي من الملف",
+  "overviewFr": "2-3 sentence French presentation overview grounded strictly in the uploaded files",
+  "overviewAr": "ملخص واضح للعرض التقديمي بالعربية مبني حرفياً على الملفات المرفوعة",
+  "turns": [
+    {
+      "id": "s1",
+      "speaker": "Prof",
+      "visualType": "ram",
+      "sourceFileRef": "Exact uploaded document title",
+      "termsFromDoc": [
+        { "fr": "exact verbatim French term from the uploaded file", "ar": "المعنى بالعربية", "anchor": "ram" }
+      ],
+      "chapterTitleFr": "Slide heading in French using exact document wording",
+      "chapterTitleAr": "عنوان الشريحة بالعربية",
+      "slideBulletFr": "Core takeaway sentence shown on slide header (FR)",
+      "slideBulletAr": "الفكرة المحورية الظاهرة أعلى الشريحة (AR)",
+      "functionsFr": ["3 to 4 crisp bullet points explaining exact roles/functions in French"],
+      "functionsAr": ["3 إلى 4 نقاط واضحة تشرح الوظائف الأساسية بالعربية مع المصطلحات الفرنسية من الملف"],
+      "rulesFr": ["2 to 3 exact rules, properties, or laws in French from the uploaded file"],
+      "rulesAr": ["2 إلى 3 قواعد أو قوانين أساسية بالعربية مطابقة للملف المرفوع"],
+      "codeOrFormula": "Clean Unicode/ASCII formula or bit-layout rule directly from the file (NEVER raw LaTeX backslashes)",
+      "exampleFr": "1 concrete worked example or exam trap in French from the file",
+      "exampleAr": "مثال تطبيقي محلول خطوة بخطوة أو فخ امتحاني شائع من الملف المرفوع",
+      "textFr": "Exhaustive 4-6 sentence professor lecture script (450-650 chars) using exact document terms.",
+      "textAr": "شرح أستاذ جامعي مفصل ومطوّل من 4 إلى 6 جمل مترابطة (450 إلى 650 حرفاً) يذكر المصطلحات الفرنسية الحرفية من الملف المرفوع ويشرح الوظائف والقواعد والمثال التطبيقي.",
+      "estimatedSeconds": 30
+    }
+  ],
+  "keyTakeawaysFr": ["4 to 6 crisp French exam rules/takeaways from the uploaded files"],
+  "keyTakeawaysAr": ["4 إلى 6 خلاصات وقواعد أساسية للامتحان بالعربية"]
+}`
+        : `You are producing an in-depth university study podcast & visual explainer storyboard for the DA2I module "${moduleTitleFr}".
 Base EVERY explanation, example, formula, and concept STRICTLY on the attached course/TD documents. Do NOT invent outside chapters.
 ${cleanedFocus ? `Student's requested focus topic: "${cleanedFocus}".` : 'Cover the deepest, most important concepts and exam traps across the attached documents.'}
 
@@ -1648,10 +1770,10 @@ Produce a 2-speaker educational dialogue between:
 PRIMARY SPOKEN LANGUAGE SELECTED BY STUDENT: ${chosenLang === 'ar' ? 'ARABIC (العربية)' : 'FRENCH (Français)'}.
 LANGUAGE REQUIREMENTS (CRITICAL):
 - ${
-        chosenLang === 'ar'
-          ? 'The student specifically chose ARABIC for this podcast: write textAr, titleAr, overviewAr, chapterTitleAr, slideBulletAr, and keyTakeawaysAr as the primary, deeply engaging, natural spoken Modern Standard Arabic university podcast dialogue (2-3 rich sentences per turn, easy for Arabic speech synthesis to read smoothly, keeping essential CS technical keywords/code names accurate). Also provide complete accurate French versions in textFr, titleFr, overviewFr, chapterTitleFr, slideBulletFr, and keyTakeawaysFr.'
-          : 'The student specifically chose FRENCH for this podcast: write textFr, titleFr, overviewFr, chapterTitleFr, slideBulletFr, and keyTakeawaysFr as the primary, rich academic spoken French dialogue (2-3 clear sentences per turn). Also provide complete clear Arabic versions in textAr, titleAr, overviewAr, chapterTitleAr, slideBulletAr, and keyTakeawaysAr keeping essential CS technical terms in French/English.'
-      }
+            chosenLang === 'ar'
+              ? 'The student specifically chose ARABIC for this podcast: write textAr, titleAr, overviewAr, chapterTitleAr, slideBulletAr, and keyTakeawaysAr as the primary, deeply engaging, natural spoken Modern Standard Arabic university podcast dialogue (2-3 rich sentences per turn, easy for Arabic speech synthesis to read smoothly, keeping essential CS technical keywords/code names accurate). Also provide complete accurate French versions in textFr, titleFr, overviewFr, chapterTitleFr, slideBulletFr, and keyTakeawaysFr.'
+              : 'The student specifically chose FRENCH for this podcast: write textFr, titleFr, overviewFr, chapterTitleFr, slideBulletFr, and keyTakeawaysFr as the primary, rich academic spoken French dialogue (2-3 clear sentences per turn). Also provide complete clear Arabic versions in textAr, titleAr, overviewAr, chapterTitleAr, slideBulletAr, and keyTakeawaysAr keeping essential CS technical terms in French/English.'
+          }
 
 Return STRICT JSON ONLY (no markdown fences) with this exact shape:
 {
@@ -1708,7 +1830,8 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
           const mistralResult = await callMistralPodcastGenerator(
             mistralKey,
             built.corpusText,
-            podcastPrompt
+            podcastPrompt,
+            isArchPresentation
           );
           parsed = mistralResult.parsed;
           modelUsed = mistralResult.modelUsed;
@@ -1723,7 +1846,11 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
               'Mistral podcast generation unavailable on current subscription tier; falling back to Gemini:',
               errMessage
             );
-            const geminiResult = await generatePodcastWithGemini(materialList, podcastPrompt);
+            const geminiResult = await generatePodcastWithGemini(
+              materialList,
+              podcastPrompt,
+              isArchPresentation
+            );
             parsed = geminiResult.parsed;
             sourceTitles = geminiResult.sourceTitles;
             modelUsed = geminiResult.modelUsed;
@@ -1740,27 +1867,109 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
           }
         }
       } else {
-        const geminiResult = await generatePodcastWithGemini(materialList, podcastPrompt);
+        const geminiResult = await generatePodcastWithGemini(
+          materialList,
+          podcastPrompt,
+          isArchPresentation
+        );
         parsed = geminiResult.parsed;
         sourceTitles = geminiResult.sourceTitles;
         modelUsed = geminiResult.modelUsed;
         engineUsed = 'gemini';
       }
 
+      const toCleanStringArray = (val: unknown): string[] =>
+        Array.isArray(val)
+          ? val
+              .map((item) => String(item ?? '').trim())
+              .filter((s) => s.length > 0)
+              .slice(0, 6)
+          : [];
+
+      const validArchAnchors = new Set([
+        'case',
+        'motherboard',
+        'cpu',
+        'uc',
+        'ual',
+        'registers',
+        'ram',
+        'rom',
+        'ssd',
+        'chipset',
+        'bus_data',
+        'bus_addr',
+        'bus_ctrl',
+      ]);
+
       const rawTurns = Array.isArray(parsed?.turns) ? parsed.turns : [];
-      const sanitizedTurns = rawTurns.map((turn: any, idx: number) => ({
-        id: typeof turn?.id === 'string' && turn.id.trim() ? turn.id.trim() : `t${idx + 1}`,
-        speaker: turn?.speaker === 'Etudiant' ? 'Etudiant' : 'Prof',
-        chapterTitleFr: String(turn?.chapterTitleFr || `Chapitre ${idx + 1}`),
-        chapterTitleAr: String(turn?.chapterTitleAr || `المحور ${idx + 1}`),
-        textFr: String(turn?.textFr || ''),
-        textAr: String(turn?.textAr || ''),
-        slideBulletFr: String(turn?.slideBulletFr || ''),
-        slideBulletAr: String(turn?.slideBulletAr || ''),
-        ...(typeof turn?.codeOrFormula === 'string' && turn.codeOrFormula.trim()
-          ? { codeOrFormula: turn.codeOrFormula.trim() }
-          : {}),
-      }));
+      const sanitizedTurns = rawTurns.map((turn: any, idx: number) => {
+        const rawVisual = typeof turn?.visualType === 'string' ? turn.visualType.trim().toLowerCase() : '';
+        const visualType = validArchVisualTypes.has(rawVisual) ? rawVisual : undefined;
+        const functionsAr = toCleanStringArray(turn?.functionsAr);
+        const functionsFr = toCleanStringArray(turn?.functionsFr);
+        const rulesAr = toCleanStringArray(turn?.rulesAr);
+        const rulesFr = toCleanStringArray(turn?.rulesFr);
+        const exampleAr = typeof turn?.exampleAr === 'string' ? turn.exampleAr.trim() : '';
+        const exampleFr = typeof turn?.exampleFr === 'string' ? turn.exampleFr.trim() : '';
+        const sourceFileRef =
+          typeof turn?.sourceFileRef === 'string' ? turn.sourceFileRef.trim().slice(0, 140) : '';
+        const termsFromDoc = Array.isArray(turn?.termsFromDoc)
+          ? turn.termsFromDoc
+              .map((entry: any) => {
+                const fr = typeof entry?.fr === 'string' ? entry.fr.trim().slice(0, 120) : '';
+                const ar = typeof entry?.ar === 'string' ? entry.ar.trim().slice(0, 120) : '';
+                const rawAnchor =
+                  typeof entry?.anchor === 'string' ? entry.anchor.trim().toLowerCase() : '';
+                if (!fr || !ar) return null;
+                return {
+                  fr,
+                  ar,
+                  ...(validArchAnchors.has(rawAnchor) ? { anchor: rawAnchor } : {}),
+                };
+              })
+              .filter(Boolean)
+              .slice(0, 6)
+          : [];
+        const rawSec = Number(turn?.estimatedSeconds);
+        const textForEst = chosenLang === 'ar' ? String(turn?.textAr || '') : String(turn?.textFr || '');
+        const fallbackSec = Math.max(18, Math.round(textForEst.length / 15));
+        const estimatedSeconds =
+          Number.isFinite(rawSec) && rawSec >= 12 && rawSec <= 90 ? Math.round(rawSec) : fallbackSec;
+
+        return {
+          id:
+            typeof turn?.id === 'string' && turn.id.trim()
+              ? turn.id.trim()
+              : isArchPresentation
+              ? `s${idx + 1}`
+              : `t${idx + 1}`,
+          speaker: isArchPresentation
+            ? 'Prof'
+            : turn?.speaker === 'Etudiant'
+            ? 'Etudiant'
+            : 'Prof',
+          chapterTitleFr: String(turn?.chapterTitleFr || `Chapitre ${idx + 1}`),
+          chapterTitleAr: String(turn?.chapterTitleAr || `المحور ${idx + 1}`),
+          textFr: String(turn?.textFr || ''),
+          textAr: String(turn?.textAr || ''),
+          slideBulletFr: String(turn?.slideBulletFr || ''),
+          slideBulletAr: String(turn?.slideBulletAr || ''),
+          ...(typeof turn?.codeOrFormula === 'string' && turn.codeOrFormula.trim()
+            ? { codeOrFormula: turn.codeOrFormula.trim() }
+            : {}),
+          ...(visualType ? { visualType } : {}),
+          ...(functionsAr.length > 0 ? { functionsAr } : {}),
+          ...(functionsFr.length > 0 ? { functionsFr } : {}),
+          ...(rulesAr.length > 0 ? { rulesAr } : {}),
+          ...(rulesFr.length > 0 ? { rulesFr } : {}),
+          ...(exampleAr ? { exampleAr } : {}),
+          ...(exampleFr ? { exampleFr } : {}),
+          ...(termsFromDoc.length > 0 ? { termsFromDoc } : {}),
+          ...(sourceFileRef ? { sourceFileRef } : {}),
+          ...(isArchPresentation ? { estimatedSeconds } : {}),
+        };
+      });
 
       const sourceMaterialIds = materialList
         .map((m) => (typeof m.id === 'string' ? m.id.trim() : ''))
@@ -1796,12 +2005,30 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
     }
   });
 
-  // AI Route 7: Multi-speaker Podcast Audio Synthesis (Gemini 3.8 Flash TTS with Lite fallback)
+  // Shared TTS quota cooldown helpers (prevents repeated 429 ApiError spam on exhausted daily quotas)
+  let flashTtsCooldownUntil = 0;
+  let pythonNarrationCooldownUntil = 0;
+  const parseRetryDelaySeconds = (err: unknown): number => {
+    const raw = err instanceof Error ? err.message : String(err ?? '');
+    const match = raw.match(/"retryDelay"\s*:\s*"(\d+)s"/);
+    if (match) {
+      const sec = Number(match[1]);
+      if (Number.isFinite(sec) && sec > 0) return Math.min(sec, 24 * 60 * 60);
+    }
+    return 15 * 60;
+  };
+  const isQuotaExhaustedError = (err: unknown): boolean => {
+    const raw = err instanceof Error ? err.message : String(err ?? '');
+    return raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED') || raw.toLowerCase().includes('quota');
+  };
+
+  // AI Route 7: Multi-speaker Podcast Audio Synthesis (Lite default for single speaker, Flash TTS for multi-speaker with quota cooldown)
   app.post('/api/ai/podcast-audio', async (req, res) => {
     try {
-      const { turns, spokenLang } = req.body ?? {};
-      const maxTurns = IS_VERCEL ? 5 : 6;
-      const maxLineChars = IS_VERCEL ? 175 : 210;
+      const { turns, spokenLang, singleSlide } = req.body ?? {};
+      const isSingleSlide = Boolean(singleSlide);
+      const maxTurns = isSingleSlide ? 1 : IS_VERCEL ? 5 : 6;
+      const maxLineChars = isSingleSlide ? 1200 : IS_VERCEL ? 175 : 210;
       const turnList = Array.isArray(turns) ? turns.slice(0, maxTurns) : [];
       if (turnList.length === 0) {
         res.status(400).json({ error: 'Podcast turns are required for audio synthesis.' });
@@ -1817,90 +2044,34 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
         return lastSpace > maxChars * 0.6 ? sliced.slice(0, lastSpace).trim() : sliced;
       };
 
-      const ttsParts = turnList
-        .map((turn: any) => {
-          const speaker = turn?.speaker === 'Etudiant' ? 'Etudiant' : 'Prof';
-          const line =
-            (useArabicAudio ? turn?.textAr : turn?.textFr) || turn?.textFr || turn?.textAr || '';
-          const cleanedLine = trimAtWordBoundary(String(line), maxLineChars);
-          if (!cleanedLine) return null;
-          return {
-            text: `${speaker}: ${cleanedLine}`,
-            speechMetadata: {
-              speaker,
-              style: useArabicAudio
-                ? speaker === 'Prof'
-                  ? 'Clear, warm, articulate Arabic-speaking university lecturer in Modern Standard Arabic'
-                  : 'Engaged, curious Arabic-speaking university student in Modern Standard Arabic'
-                : speaker === 'Prof'
-                ? 'Clear, warm, articulate French-speaking university professor'
-                : 'Engaged, curious French-speaking computer science student',
-            },
-          };
-        })
-        .filter((part): part is NonNullable<typeof part> => Boolean(part));
-
-      if (ttsParts.length === 0) {
-        res.status(400).json({ error: 'No spoken dialogue lines found.' });
-        return;
-      }
-
       const ttsAi = getTtsAiClient();
       let base64Audio = '';
-      let usedAudioModel = 'gemini-3.8-flash-tts';
+      let usedAudioModel = isSingleSlide ? 'gemini-3.8-flash-lite-tts' : 'gemini-3.8-flash-tts';
 
-      try {
-        const ttsResponse = await ttsAi.models.generateContent({
-          model: 'gemini-3.8-flash-tts',
-          contents: [
-            {
-              role: 'user',
-              parts: ttsParts as never,
-            },
-          ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              multiSpeakerVoiceConfig: {
-                speakerVoiceConfigs: [
-                  {
-                    speaker: 'Prof',
-                    voiceConfig: {
-                      prebuiltVoiceConfig: { voiceName: 'Charon' },
-                    },
-                  },
-                  {
-                    speaker: 'Etudiant',
-                    voiceConfig: {
-                      prebuiltVoiceConfig: { voiceName: 'Kore' },
-                    },
-                  },
-                ],
-              },
-            },
-          } as never,
-        });
-        base64Audio = ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data ?? '';
-      } catch (multiSpeakerErr) {
-        console.warn('Multi-speaker TTS fallback to lite:', multiSpeakerErr);
-        usedAudioModel = 'gemini-3.8-flash-lite-tts';
-        const singleNarratorScript = ttsParts
-          .map((p) => p.text.replace(/^(Prof|Etudiant):\s*/i, ''))
-          .join(' ')
-          .slice(0, 950);
-        const liteResponse = await ttsAi.models.generateContent({
+      if (isSingleSlide) {
+        const slide = turnList[0];
+        const rawLine =
+          (useArabicAudio ? slide?.textAr : slide?.textFr) || slide?.textFr || slide?.textAr || '';
+        const slideScript = trimAtWordBoundary(String(rawLine), maxLineChars);
+        if (!slideScript) {
+          res.status(400).json({ error: 'No spoken lecture script found for this slide.' });
+          return;
+        }
+        const stylePrompt = useArabicAudio
+          ? 'Clear, authoritative, warm Arabic-speaking computer architecture university professor lecturing at a natural, steady pace in Modern Standard Arabic'
+          : 'Clear, authoritative, warm French-speaking computer architecture university professor lecturing at a natural, steady pace';
+
+        // Default to gemini-3.8-flash-lite-tts for single-speaker lecture audio
+        // (avoids exhausting gemini-3.8-flash-tts's low free-tier daily quota).
+        const liteRes = await ttsAi.models.generateContent({
           model: 'gemini-3.8-flash-lite-tts',
           contents: [
             {
               role: 'user',
               parts: [
                 {
-                  text: singleNarratorScript,
-                  speechMetadata: {
-                    style: useArabicAudio
-                      ? 'Clear, engaging Arabic-speaking university lecturer in Modern Standard Arabic'
-                      : 'Clear, engaging French-speaking university lecturer',
-                  },
+                  text: slideScript,
+                  speechMetadata: { style: stylePrompt },
                 } as never,
               ],
             },
@@ -1914,7 +2085,119 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
             },
           } as never,
         });
-        base64Audio = liteResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data ?? '';
+        base64Audio = liteRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data ?? '';
+      } else {
+        const ttsParts = turnList
+          .map((turn: any) => {
+            const speaker = turn?.speaker === 'Etudiant' ? 'Etudiant' : 'Prof';
+            const line =
+              (useArabicAudio ? turn?.textAr : turn?.textFr) || turn?.textFr || turn?.textAr || '';
+            const cleanedLine = trimAtWordBoundary(String(line), maxLineChars);
+            if (!cleanedLine) return null;
+            return {
+              text: `${speaker}: ${cleanedLine}`,
+              speechMetadata: {
+                speaker,
+                style: useArabicAudio
+                  ? speaker === 'Prof'
+                    ? 'Clear, warm, articulate Arabic-speaking university lecturer in Modern Standard Arabic'
+                    : 'Engaged, curious Arabic-speaking university student in Modern Standard Arabic'
+                  : speaker === 'Prof'
+                  ? 'Clear, warm, articulate French-speaking university professor'
+                  : 'Engaged, curious French-speaking computer science student',
+              },
+            };
+          })
+          .filter((part): part is NonNullable<typeof part> => Boolean(part));
+
+        if (ttsParts.length === 0) {
+          res.status(400).json({ error: 'No spoken dialogue lines found.' });
+          return;
+        }
+
+        const runLiteMultiFallback = async () => {
+          usedAudioModel = 'gemini-3.8-flash-lite-tts';
+          const singleNarratorScript = ttsParts
+            .map((p) => p.text.replace(/^(Prof|Etudiant):\s*/i, ''))
+            .join(' ')
+            .slice(0, 950);
+          const liteResponse = await ttsAi.models.generateContent({
+            model: 'gemini-3.8-flash-lite-tts',
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: singleNarratorScript,
+                    speechMetadata: {
+                      style: useArabicAudio
+                        ? 'Clear, engaging Arabic-speaking university lecturer in Modern Standard Arabic'
+                        : 'Clear, engaging French-speaking university lecturer',
+                    },
+                  } as never,
+                ],
+              },
+            ],
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: 'Charon' },
+                },
+              },
+            } as never,
+          });
+          return liteResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data ?? '';
+        };
+
+        if (Date.now() < flashTtsCooldownUntil) {
+          base64Audio = await runLiteMultiFallback();
+        } else {
+          try {
+            const ttsResponse = await ttsAi.models.generateContent({
+              model: 'gemini-3.8-flash-tts',
+              contents: [
+                {
+                  role: 'user',
+                  parts: ttsParts as never,
+                },
+              ],
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  multiSpeakerVoiceConfig: {
+                    speakerVoiceConfigs: [
+                      {
+                        speaker: 'Prof',
+                        voiceConfig: {
+                          prebuiltVoiceConfig: { voiceName: 'Charon' },
+                        },
+                      },
+                      {
+                        speaker: 'Etudiant',
+                        voiceConfig: {
+                          prebuiltVoiceConfig: { voiceName: 'Kore' },
+                        },
+                      },
+                    ],
+                  },
+                },
+              } as never,
+            });
+            base64Audio = ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data ?? '';
+          } catch (multiSpeakerErr) {
+            if (isQuotaExhaustedError(multiSpeakerErr)) {
+              const delaySec = parseRetryDelaySeconds(multiSpeakerErr);
+              flashTtsCooldownUntil = Date.now() + delaySec * 1000;
+              console.warn(
+                `Multi-speaker flash TTS quota reached; using gemini-3.8-flash-lite-tts for next ${delaySec}s.`
+              );
+            } else {
+              console.warn('Multi-speaker TTS fallback to lite:', multiSpeakerErr);
+            }
+            base64Audio = await runLiteMultiFallback();
+          }
+        }
       }
 
       if (!base64Audio) {
@@ -1949,6 +2232,16 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
         spokenLang: useArabicAudio ? 'ar' : 'fr',
       });
     } catch (error) {
+      if (isQuotaExhaustedError(error)) {
+        const retryAfterSec = parseRetryDelaySeconds(error);
+        console.warn(`TTS quota exhausted (retry after ~${retryAfterSec}s); client should fall back cleanly.`);
+        res.status(429).json({
+          quotaExceeded: true,
+          retryAfterSec,
+          error: 'TTS daily quota reached. Using browser speech synthesis fallback.',
+        });
+        return;
+      }
       console.error('AI Podcast Audio error:', error);
       const formatted = formatAiErrorResponse(error, 'Failed to synthesize podcast audio.');
       res.status(formatted.status).json({ error: formatted.message });
@@ -1956,20 +2249,6 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
   });
 
   // AI Route 7b: Cached Arabic/French Narration for Animated Python Course
-  let pythonNarrationCooldownUntil = 0;
-  const parseRetryDelaySeconds = (err: unknown): number => {
-    const raw = err instanceof Error ? err.message : String(err ?? '');
-    const match = raw.match(/"retryDelay"\s*:\s*"(\d+)s"/);
-    if (match) {
-      const sec = Number(match[1]);
-      if (Number.isFinite(sec) && sec > 0) return Math.min(sec, 24 * 60 * 60);
-    }
-    return 15 * 60;
-  };
-  const isQuotaExhaustedError = (err: unknown): boolean => {
-    const raw = err instanceof Error ? err.message : String(err ?? '');
-    return raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED') || raw.toLowerCase().includes('quota');
-  };
 
   app.post('/api/ai/python-narration', async (req, res) => {
     try {

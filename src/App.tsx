@@ -2403,7 +2403,9 @@ export default function App() {
         return next;
       });
 
-      void handleGeneratePodcastAudio(savedEpisode, language);
+      if (activeModule.id !== 'arch') {
+        void handleGeneratePodcastAudio(savedEpisode, language);
+      }
     } catch (err) {
       setAiErrors((prev) => ({
         ...prev,
@@ -3455,6 +3457,7 @@ export default function App() {
           {pageView === 'podcast' && (
             <PodcastView
               key={`podcast-${activeModule.id}`}
+              moduleId={activeModule.id}
               episode={activePodcast}
               sourceFiles={podcastSourceFiles}
               subjectTitleFr={activeModule.titleFr}
