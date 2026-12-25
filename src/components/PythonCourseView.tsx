@@ -11,16 +11,20 @@ import {
   FastForward,
   HelpCircle,
   Maximize2,
+  Mic,
+  MicOff,
   Minimize2,
   Pause,
   Play,
   RectangleHorizontal,
   RotateCcw,
+  Sparkles,
   Terminal,
+  Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { UiLang } from '../types';
+import type { CohortMaterial, UiLang } from '../types';
 import type { UiDictionary } from '../utils/i18n';
 import type { SandboxLanguage } from '../utils/codeRunner';
 import {
@@ -34,18 +38,30 @@ import {
   type PythonTrackId,
 } from '../data/pythonCourseData';
 import { PYTHON_COMPARE_LESSONS } from '../data/pythonCompareData';
+import {
+  PYTHON_TD2_EXERCISES,
+  TD2_CUSTOM_STORAGE_KEY,
+  type Td2Exercise,
+  type Td2StepPhase,
+} from '../data/pythonTd2Data';
 import { PythonCompareStage } from './PythonCompareStage';
+import { PythonTd2Stage } from './PythonTd2Stage';
+import { PythonTd2ImportModal } from './PythonTd2ImportModal';
+import { PythonTd2TutorChat } from './PythonTd2TutorChat';
 import { playPythonSfx, unlockPythonSfx, type PythonSfxKind } from '../utils/pythonSfx';
+import { pickBestArabicVoice, prepareArabicTextForSpeech } from '../utils/arabicNarration';
 
 interface PythonCourseViewProps {
   uiLang: UiLang;
   dict: UiDictionary;
+  initialTab?: 'compare' | 'td2';
+  pythonMaterials?: CohortMaterial[];
   onBackToSubject: () => void;
   onOpenTestMe: () => void;
   onOpenSandbox?: (code: string, language: SandboxLanguage, sourceLabel?: string) => void;
 }
 
-type CourseTabId = 'compare' | PythonTrackId;
+type CourseTabId = 'compare' | 'td2' | PythonTrackId;
 type PlayerSizeMode = 'compact' | 'wide' | 'fullscreen';
 
 const SPEED_OPTIONS = [0.75, 1, 1.5, 2] as const;
@@ -302,19 +318,39 @@ const MemoryRowView: React.FC<{
 export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
   uiLang,
   dict,
+  initialTab = 'compare',
+  pythonMaterials = [],
   onBackToSubject,
   onOpenTestMe,
   onOpenSandbox,
 }) => {
-  // Default tab is the star side-by-side visual comparison track (`break vs continue vs pass`)
-  const [activeTab, setActiveTab] = useState<CourseTabId>('compare');
+  // Opens on the requested track (`compare` from Python Course btn, `td2` from dedicated TD 2 btn)
+  const [activeTab, setActiveTab] = useState<CourseTabId>(initialTab);
   const [activeCompareId, setActiveCompareId] = useState<string>(PYTHON_COMPARE_LESSONS[0].id);
+  const [customTdExercises, setCustomTdExercises] = useState<Td2Exercise[]>(() => {
+    try {
+      const raw = localStorage.getItem(TD2_CUSTOM_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeTd2ExId, setActiveTd2ExId] = useState<string>(PYTHON_TD2_EXERCISES[0].id);
+  const [activeTd2MethodId, setActiveTd2MethodId] = useState<string>(
+    PYTHON_TD2_EXERCISES[0].methods[0].id,
+  );
+  const [showTd2Import, setShowTd2Import] = useState<boolean>(false);
   const [activeLessonId, setActiveLessonId] = useState<string>('list-copy');
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [autoAdvance, setAutoAdvance] = useState<boolean>(false);
   const [speed, setSpeed] = useState<(typeof SPEED_OPTIONS)[number]>(1);
   const [sfxEnabled, setSfxEnabled] = useState<boolean>(true);
+  // TD 2 has real Arabic Fusha voice explanation ON by default (Compare & general tracks stay pure visual + SFX)
+  const [td2VoiceEnabled, setTd2VoiceEnabled] = useState<boolean>(true);
+  const [td2VoiceState, setTd2VoiceState] = useState<'idle' | 'speaking'>('idle');
   // Default to full-width YouTube-style player (`wide`), toggleable to `compact` or `fullscreen`
   const [playerSize, setPlayerSize] = useState<PlayerSizeMode>('wide');
   const [captionLang, setCaptionLang] = useState<'ar' | 'fr'>('ar');
@@ -324,10 +360,50 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
   const playerShellRef = useRef<HTMLDivElement | null>(null);
   const lastPlayedKeyRef = useRef<string>('');
   const pulseTimerRef = useRef<number | null>(null);
+  const td2AudioRef = useRef<HTMLAudioElement | null>(null);
+  const td2AudioCacheRef = useRef<Map<string, string>>(new Map());
+  const td2TtsCooldownUntilRef = useRef<number>(0);
+  const td2AbortRef = useRef<AbortController | null>(null);
+  const td2SpeechSessionRef = useRef<number>(0);
+  const td2WaitingForVoiceRef = useRef<boolean>(false);
+  const td2LastSpokenKeyRef = useRef<string>('');
+  const td2SafetyTimerRef = useRef<number | null>(null);
+  const td2SpeakDelayTimerRef = useRef<number | null>(null);
+  const td2KeepAliveTimerRef = useRef<number | null>(null);
 
   const isCompareMode = activeTab === 'compare';
+  const isTd2Mode = activeTab === 'td2';
   const isFullscreen = playerSize === 'fullscreen';
   const isCompact = playerSize === 'compact';
+
+  const allTd2Exercises = useMemo(
+    () => [...customTdExercises, ...PYTHON_TD2_EXERCISES],
+    [customTdExercises],
+  );
+  const activeTd2ExIndex = useMemo(() => {
+    const idx = allTd2Exercises.findIndex((e) => e.id === activeTd2ExId);
+    return idx >= 0 ? idx : 0;
+  }, [allTd2Exercises, activeTd2ExId]);
+  const activeTd2Ex = allTd2Exercises[activeTd2ExIndex] ?? PYTHON_TD2_EXERCISES[0];
+  const activeTd2MethodIndex = useMemo(() => {
+    const idx = activeTd2Ex.methods.findIndex((m) => m.id === activeTd2MethodId);
+    return idx >= 0 ? idx : 0;
+  }, [activeTd2Ex, activeTd2MethodId]);
+  const activeTd2Method = activeTd2Ex.methods[activeTd2MethodIndex] ?? activeTd2Ex.methods[0];
+
+  const td2Offsets = useMemo(() => {
+    const offsets: number[] = [];
+    let acc = 0;
+    for (const s of activeTd2Method.steps) {
+      offsets.push(acc);
+      acc += s.durationMs;
+    }
+    return offsets;
+  }, [activeTd2Method]);
+  const td2TotalMs = useMemo(
+    () => activeTd2Method.steps.reduce((sum, s) => sum + s.durationMs, 0),
+    [activeTd2Method],
+  );
 
   // Comparison track memoized state
   const activeCompareIndex = useMemo(() => {
@@ -352,7 +428,7 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
   );
 
   // Single-concept visual lesson track memoized state
-  const activeTrackId: PythonTrackId = isCompareMode ? 'lists' : activeTab;
+  const activeTrackId: PythonTrackId = isCompareMode || isTd2Mode ? 'lists' : activeTab;
   const trackLessons = useMemo(() => getPythonLessonsByTrack(activeTrackId), [activeTrackId]);
   const activeLesson = useMemo(() => {
     const found = trackLessons.find((l) => l.id === activeLessonId);
@@ -361,9 +437,10 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
 
   const activeLessonOrder = useMemo(() => {
     if (isCompareMode) return activeCompareIndex + 1;
+    if (isTd2Mode) return activeTd2Ex.number;
     const idx = trackLessons.findIndex((l) => l.id === activeLesson.id);
     return idx >= 0 ? idx + 1 : 1;
-  }, [isCompareMode, activeCompareIndex, trackLessons, activeLesson.id]);
+  }, [isCompareMode, isTd2Mode, activeCompareIndex, activeTd2Ex.number, trackLessons, activeLesson.id]);
 
   const globalLessonIndex = useMemo(
     () => PYTHON_ANIMATED_LESSONS.findIndex((l) => l.id === activeLesson.id),
@@ -393,8 +470,16 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
     [visualFrameDurations],
   );
 
-  const totalDurationMs = isCompareMode ? compareTotalMs : lessonTotalMs;
-  const stepOffsets = isCompareMode ? compareOffsets : lessonOffsets;
+  const totalDurationMs = isCompareMode
+    ? compareTotalMs
+    : isTd2Mode
+      ? td2TotalMs
+      : lessonTotalMs;
+  const stepOffsets = isCompareMode
+    ? compareOffsets
+    : isTd2Mode
+      ? td2Offsets
+      : lessonOffsets;
 
   const safeStepIndex = useMemo(() => {
     let idx = 0;
@@ -408,9 +493,16 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
   const currentFrame = activeLesson.frames[Math.min(safeStepIndex, activeLesson.frames.length - 1)];
   const currentCompareStep =
     activeCompareLesson.steps[Math.min(safeStepIndex, activeCompareLesson.steps.length - 1)];
+  const currentTd2Step =
+    activeTd2Method.steps[Math.min(safeStepIndex, activeTd2Method.steps.length - 1)];
   const progressPct = Math.min(100, Math.max(0, (elapsedMs / Math.max(1, totalDurationMs)) * 100));
 
-  const totalCourseCount = PYTHON_COMPARE_LESSONS.length + PYTHON_ANIMATED_LESSONS.length;
+  const totalTd2VideosCount = useMemo(
+    () => allTd2Exercises.reduce((sum, ex) => sum + ex.methods.length, 0),
+    [allTd2Exercises],
+  );
+  const totalCourseCount =
+    PYTHON_COMPARE_LESSONS.length + totalTd2VideosCount + PYTHON_ANIMATED_LESSONS.length;
 
   const triggerPlayPulse = () => {
     setTapPulseKey((k) => k + 1);
@@ -429,11 +521,18 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
   const selectTab = (tabId: CourseTabId) => {
     unlockPythonSfx();
     playPythonSfx('whoosh', sfxEnabled);
+    stopTd2Voice();
+    td2LastSpokenKeyRef.current = '';
     lastPlayedKeyRef.current = '';
     setActiveTab(tabId);
     if (tabId === 'compare') {
       if (!PYTHON_COMPARE_LESSONS.some((l) => l.id === activeCompareId)) {
         setActiveCompareId(PYTHON_COMPARE_LESSONS[0].id);
+      }
+    } else if (tabId === 'td2') {
+      if (!allTd2Exercises.some((e) => e.id === activeTd2ExId)) {
+        setActiveTd2ExId(allTd2Exercises[0].id);
+        setActiveTd2MethodId(allTd2Exercises[0].methods[0].id);
       }
     } else {
       const list = getPythonLessonsByTrack(tabId);
@@ -450,6 +549,60 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
     setActiveCompareId(id);
     setElapsedMs(0);
     setIsPlaying(true);
+  };
+
+  const selectTd2Exercise = (exId: string, methodId?: string) => {
+    unlockPythonSfx();
+    const ex = allTd2Exercises.find((e) => e.id === exId);
+    if (!ex) return;
+    stopTd2Voice();
+    td2LastSpokenKeyRef.current = '';
+    lastPlayedKeyRef.current = '';
+    setActiveTab('td2');
+    setActiveTd2ExId(ex.id);
+    setActiveTd2MethodId(methodId ?? ex.methods[0].id);
+    setElapsedMs(0);
+    setIsPlaying(true);
+  };
+
+  const handleImportedTd2 = (imported: Td2Exercise[]) => {
+    const updated = [...imported, ...customTdExercises].slice(0, 18);
+    setCustomTdExercises(updated);
+    try {
+      localStorage.setItem(TD2_CUSTOM_STORAGE_KEY, JSON.stringify(updated));
+    } catch {
+      // ignore quota errors
+    }
+    if (imported[0]) {
+      setActiveTab('td2');
+      setActiveTd2ExId(imported[0].id);
+      setActiveTd2MethodId(imported[0].methods[0].id);
+      setElapsedMs(0);
+      setIsPlaying(true);
+    }
+  };
+
+  const handleClearCustomTd2 = () => {
+    setCustomTdExercises([]);
+    try {
+      localStorage.removeItem(TD2_CUSTOM_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setActiveTd2ExId(PYTHON_TD2_EXERCISES[0].id);
+    setActiveTd2MethodId(PYTHON_TD2_EXERCISES[0].methods[0].id);
+    setElapsedMs(0);
+  };
+
+  const handleJumpToTd2Phase = (phase: Td2StepPhase) => {
+    const idx = activeTd2Method.steps.findIndex((s) => s.phase === phase);
+    if (idx >= 0 && td2Offsets[idx] !== undefined) {
+      unlockPythonSfx();
+      stopTd2Voice();
+      td2LastSpokenKeyRef.current = '';
+      lastPlayedKeyRef.current = '';
+      setElapsedMs(td2Offsets[idx]);
+    }
   };
 
   const selectLesson = (lessonId: string) => {
@@ -469,6 +622,14 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
       const prevIdx =
         (activeCompareIndex - 1 + PYTHON_COMPARE_LESSONS.length) % PYTHON_COMPARE_LESSONS.length;
       selectCompareLesson(PYTHON_COMPARE_LESSONS[prevIdx].id);
+    } else if (isTd2Mode) {
+      if (activeTd2MethodIndex > 0) {
+        selectTd2Exercise(activeTd2Ex.id, activeTd2Ex.methods[activeTd2MethodIndex - 1].id);
+      } else {
+        const prevEx =
+          allTd2Exercises[(activeTd2ExIndex - 1 + allTd2Exercises.length) % allTd2Exercises.length];
+        selectTd2Exercise(prevEx.id, prevEx.methods[prevEx.methods.length - 1].id);
+      }
     } else {
       const prevIdx =
         (globalLessonIndex - 1 + PYTHON_ANIMATED_LESSONS.length) %
@@ -482,14 +643,74 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
     if (isCompareMode) {
       const nextIdx = (activeCompareIndex + 1) % PYTHON_COMPARE_LESSONS.length;
       selectCompareLesson(PYTHON_COMPARE_LESSONS[nextIdx].id);
+    } else if (isTd2Mode) {
+      if (activeTd2MethodIndex + 1 < activeTd2Ex.methods.length) {
+        selectTd2Exercise(activeTd2Ex.id, activeTd2Ex.methods[activeTd2MethodIndex + 1].id);
+      } else {
+        const nextEx = allTd2Exercises[(activeTd2ExIndex + 1) % allTd2Exercises.length];
+        selectTd2Exercise(nextEx.id, nextEx.methods[0].id);
+      }
     } else {
       const nextIdx = (globalLessonIndex + 1) % PYTHON_ANIMATED_LESSONS.length;
       selectLesson(PYTHON_ANIMATED_LESSONS[nextIdx].id);
     }
   };
 
+  const stopTd2Voice = () => {
+    td2SpeechSessionRef.current += 1;
+    if (td2SafetyTimerRef.current !== null) {
+      window.clearTimeout(td2SafetyTimerRef.current);
+      td2SafetyTimerRef.current = null;
+    }
+    if (td2SpeakDelayTimerRef.current !== null) {
+      window.clearTimeout(td2SpeakDelayTimerRef.current);
+      td2SpeakDelayTimerRef.current = null;
+    }
+    if (td2KeepAliveTimerRef.current !== null) {
+      window.clearInterval(td2KeepAliveTimerRef.current);
+      td2KeepAliveTimerRef.current = null;
+    }
+    if (td2AbortRef.current) {
+      td2AbortRef.current.abort();
+      td2AbortRef.current = null;
+    }
+    if (td2AudioRef.current) {
+      td2AudioRef.current.onended = null;
+      td2AudioRef.current.onerror = null;
+      td2AudioRef.current.onplaying = null;
+      td2AudioRef.current.pause();
+      td2AudioRef.current.removeAttribute('src');
+      td2AudioRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
+      } catch {
+        // ignore synthesis cancel errors
+      }
+    }
+    td2WaitingForVoiceRef.current = false;
+    setTd2VoiceState('idle');
+  };
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+    stopTd2Voice();
+    td2LastSpokenKeyRef.current = '';
+    lastPlayedKeyRef.current = '';
+    setElapsedMs(0);
+    setIsPlaying(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTab]);
+
+  useEffect(() => () => stopTd2Voice(), []);
+
   const handleReplay = () => {
     unlockPythonSfx();
+    stopTd2Voice();
+    td2LastSpokenKeyRef.current = '';
     lastPlayedKeyRef.current = '';
     setElapsedMs(0);
     setIsPlaying(true);
@@ -499,6 +720,8 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
   const handleTogglePlay = (withPulse = false) => {
     unlockPythonSfx();
     if (!isPlaying && elapsedMs >= totalDurationMs - 150) {
+      stopTd2Voice();
+      td2LastSpokenKeyRef.current = '';
       lastPlayedKeyRef.current = '';
       setElapsedMs(0);
       setIsPlaying(true);
@@ -520,6 +743,10 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
 
   const handleSeek = (nextMs: number) => {
     unlockPythonSfx();
+    if (isTd2Mode) {
+      stopTd2Voice();
+      td2LastSpokenKeyRef.current = '';
+    }
     const clamped = Math.max(0, Math.min(totalDurationMs, nextMs));
     setElapsedMs(clamped);
   };
@@ -592,7 +819,7 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
     };
   }, [playerSize]);
 
-  // Smooth visual clock ticker synced with speed (60ms tick for crisp animation)
+  // Smooth visual clock ticker synced with speed (holds gently at step end while TD 2 voice finishes speaking)
   useEffect(() => {
     if (!isPlaying) return;
     let lastTick = performance.now();
@@ -603,6 +830,12 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
 
       setElapsedMs((prev) => {
         const next = prev + delta;
+        if (isTd2Mode && td2VoiceEnabled && td2WaitingForVoiceRef.current) {
+          const stepStart = stepOffsets[safeStepIndex] ?? 0;
+          const stepDur = activeTd2Method.steps[safeStepIndex]?.durationMs ?? 4500;
+          const cap = Math.max(stepStart, stepStart + stepDur - 120);
+          return Math.min(next, cap);
+        }
         if (next >= totalDurationMs) {
           if (autoAdvance) {
             window.setTimeout(() => goNext(), 0);
@@ -617,19 +850,258 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
 
     return () => window.clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, speed, totalDurationMs, autoAdvance, isCompareMode, activeCompareIndex, globalLessonIndex]);
+  }, [isPlaying, speed, totalDurationMs, autoAdvance, isCompareMode, isTd2Mode, td2VoiceEnabled, safeStepIndex, stepOffsets, activeTd2Method.steps, activeCompareIndex, activeTd2ExIndex, activeTd2MethodIndex, globalLessonIndex]);
+
+  // Synced pure Modern Standard Arabic voice narration exclusively for TD 2 mode
+  useEffect(() => {
+    if (!isTd2Mode || !isPlaying || !td2VoiceEnabled) {
+      stopTd2Voice();
+      if (!isTd2Mode || !td2VoiceEnabled || !isPlaying) {
+        td2LastSpokenKeyRef.current = '';
+      }
+      return;
+    }
+
+    const voiceKey = `td2:${activeTd2Method.id}:${safeStepIndex}:${captionLang}`;
+    if (td2LastSpokenKeyRef.current === voiceKey) return;
+
+    stopTd2Voice();
+    td2LastSpokenKeyRef.current = voiceKey;
+    const mySession = td2SpeechSessionRef.current;
+
+    const spokenText =
+      captionLang === 'ar'
+        ? currentTd2Step.speechTextAr ||
+          prepareArabicTextForSpeech(currentTd2Step.noteAr || currentTd2Step.headlineAr)
+        : currentTd2Step.noteFr || currentTd2Step.headlineFr;
+
+    if (!spokenText.trim()) return;
+
+    const stepEnteredAt = performance.now();
+    const stepDurationMs = currentTd2Step.durationMs ?? 5000;
+    // Never let a silent/premature TTS end event skip ahead faster than the step's natural reading time
+    const minWatchMs = Math.max(2500, Math.round((stepDurationMs * 0.85) / Math.max(0.5, speed)));
+    const expectedMinSpeechMs = Math.max(
+      1800,
+      Math.round((spokenText.length * 32) / Math.max(0.5, speed)),
+    );
+
+    const clearVoiceTimers = () => {
+      if (td2SafetyTimerRef.current !== null) {
+        window.clearTimeout(td2SafetyTimerRef.current);
+        td2SafetyTimerRef.current = null;
+      }
+      if (td2KeepAliveTimerRef.current !== null) {
+        window.clearInterval(td2KeepAliveTimerRef.current);
+        td2KeepAliveTimerRef.current = null;
+      }
+    };
+
+    const advanceStep = (allowImmediateJump: boolean) => {
+      if (mySession !== td2SpeechSessionRef.current) return;
+      clearVoiceTimers();
+      td2WaitingForVoiceRef.current = false;
+      setTd2VoiceState('idle');
+
+      // If voice ended prematurely (e.g. broken browser voice or instant cancel), let the visual clock play out normally
+      const watchedMs = performance.now() - stepEnteredAt;
+      if (!allowImmediateJump || watchedMs < minWatchMs) {
+        return;
+      }
+
+      if (safeStepIndex + 1 < activeTd2Method.steps.length) {
+        const nextOffset = td2Offsets[safeStepIndex + 1];
+        if (nextOffset !== undefined) setElapsedMs(nextOffset);
+      } else if (autoAdvance) {
+        goNext();
+      } else {
+        setElapsedMs(td2TotalMs);
+        setIsPlaying(false);
+      }
+    };
+
+    const playAudioUrl = (url: string) => {
+      if (mySession !== td2SpeechSessionRef.current) return;
+      const audio = new Audio(url);
+      audio.playbackRate = speed;
+      td2AudioRef.current = audio;
+      td2WaitingForVoiceRef.current = true;
+      setTd2VoiceState('speaking');
+      let audioActuallyPlayed = false;
+      let audioStartedAt = 0;
+
+      audio.onplaying = () => {
+        if (mySession !== td2SpeechSessionRef.current) return;
+        audioActuallyPlayed = true;
+        audioStartedAt = performance.now();
+        setTd2VoiceState('speaking');
+      };
+      audio.onended = () => {
+        const playedMs = audioActuallyPlayed ? performance.now() - audioStartedAt : 0;
+        const hasValidDuration = Number.isFinite(audio.duration) && audio.duration >= 1.5;
+        advanceStep(audioActuallyPlayed && hasValidDuration && playedMs >= 1200);
+      };
+      audio.onerror = () => {
+        if (mySession !== td2SpeechSessionRef.current) return;
+        playWithBrowserSpeech();
+      };
+      audio.play().catch(() => {
+        if (mySession !== td2SpeechSessionRef.current) return;
+        playWithBrowserSpeech();
+      });
+    };
+
+    const playWithBrowserSpeech = () => {
+      if (mySession !== td2SpeechSessionRef.current) return;
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        td2WaitingForVoiceRef.current = false;
+        setTd2VoiceState('idle');
+        return;
+      }
+
+      const startUtterance = () => {
+        if (mySession !== td2SpeechSessionRef.current) return;
+        try {
+          const utter = new SpeechSynthesisUtterance(spokenText);
+          utter.lang = captionLang === 'ar' ? 'ar-SA' : 'fr-FR';
+          utter.rate = Math.min(1.4, Math.max(0.75, (captionLang === 'ar' ? 0.94 : 1.0) * speed));
+          if (captionLang === 'ar') {
+            const bestVoice = pickBestArabicVoice(window.speechSynthesis.getVoices());
+            if (bestVoice) utter.voice = bestVoice;
+          }
+
+          let speechStarted = false;
+          let speechStartedAt = 0;
+
+          utter.onstart = () => {
+            if (mySession !== td2SpeechSessionRef.current) return;
+            speechStarted = true;
+            speechStartedAt = performance.now();
+            setTd2VoiceState('speaking');
+          };
+          utter.onend = () => {
+            if (mySession !== td2SpeechSessionRef.current) return;
+            const spokenElapsed = speechStarted ? performance.now() - speechStartedAt : 0;
+            advanceStep(speechStarted && spokenElapsed >= expectedMinSpeechMs);
+          };
+          utter.onerror = () => {
+            if (mySession !== td2SpeechSessionRef.current) return;
+            clearVoiceTimers();
+            td2WaitingForVoiceRef.current = false;
+            setTd2VoiceState('idle');
+          };
+
+          td2WaitingForVoiceRef.current = true;
+          setTd2VoiceState('speaking');
+          clearVoiceTimers();
+
+          const safetyMs = Math.max(
+            stepDurationMs + 2500,
+            Math.round((spokenText.length * 115 + 3500) / Math.max(0.75, speed)),
+          );
+          td2SafetyTimerRef.current = window.setTimeout(() => {
+            if (mySession !== td2SpeechSessionRef.current) return;
+            clearVoiceTimers();
+            td2WaitingForVoiceRef.current = false;
+            setTd2VoiceState('idle');
+          }, safetyMs);
+
+          // Prevent Chromium's ~15s silent pause bug on long sentences
+          td2KeepAliveTimerRef.current = window.setInterval(() => {
+            if (mySession !== td2SpeechSessionRef.current) return;
+            try {
+              if (window.speechSynthesis.paused && td2WaitingForVoiceRef.current) {
+                window.speechSynthesis.resume();
+              }
+            } catch {
+              // ignore keep-alive errors
+            }
+          }, 9000);
+
+          window.speechSynthesis.speak(utter);
+        } catch {
+          clearVoiceTimers();
+          td2WaitingForVoiceRef.current = false;
+          setTd2VoiceState('idle');
+        }
+      };
+
+      try {
+        // Avoid Chromium's cancel()+speak() same-tick race that fires an instant bogus onend
+        const needsCancel = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+        if (needsCancel) {
+          window.speechSynthesis.cancel();
+          td2SpeakDelayTimerRef.current = window.setTimeout(() => {
+            td2SpeakDelayTimerRef.current = null;
+            startUtterance();
+          }, 80);
+        } else {
+          startUtterance();
+        }
+      } catch {
+        startUtterance();
+      }
+    };
+
+    const cached = td2AudioCacheRef.current.get(voiceKey);
+    if (cached) {
+      playAudioUrl(cached);
+      return;
+    }
+
+    if (Date.now() < td2TtsCooldownUntilRef.current) {
+      playWithBrowserSpeech();
+      return;
+    }
+
+    const controller = new AbortController();
+    td2AbortRef.current = controller;
+    td2WaitingForVoiceRef.current = true;
+    setTd2VoiceState('speaking');
+
+    fetch('/api/ai/python-narration', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: spokenText, lang: captionLang }),
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (mySession !== td2SpeechSessionRef.current) return;
+        if (data && typeof data.audioUrl === 'string' && data.audioUrl) {
+          td2AudioCacheRef.current.set(voiceKey, data.audioUrl);
+          playAudioUrl(data.audioUrl);
+          return;
+        }
+        if (data && data.fallback === 'speech_synthesis') {
+          const retrySec = Math.min(1800, Math.max(60, Number(data.retryAfterSeconds) || 600));
+          td2TtsCooldownUntilRef.current = Date.now() + retrySec * 1000;
+        }
+        playWithBrowserSpeech();
+      })
+      .catch((err) => {
+        if (err && err.name === 'AbortError') return;
+        if (mySession !== td2SpeechSessionRef.current) return;
+        playWithBrowserSpeech();
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isTd2Mode, isPlaying, td2VoiceEnabled, activeTd2Method.id, safeStepIndex, captionLang, speed]);
 
   // Crisp pure Web Audio API SFX on every step advance — zero voice TTS, zero API calls!
   useEffect(() => {
     if (!isPlaying || !sfxEnabled) return;
     const stepKey = isCompareMode
       ? `cmp:${activeCompareLesson.id}:${safeStepIndex}`
-      : `les:${activeLesson.id}:${safeStepIndex}`;
+      : isTd2Mode
+        ? `td2:${activeTd2Method.id}:${safeStepIndex}`
+        : `les:${activeLesson.id}:${safeStepIndex}`;
     if (lastPlayedKeyRef.current === stepKey) return;
     lastPlayedKeyRef.current = stepKey;
 
     if (isCompareMode) {
       playPythonSfx(currentCompareStep.sfx, true);
+    } else if (isTd2Mode) {
+      playPythonSfx(currentTd2Step.sfx, true);
     } else {
       const sfxKind = inferSfxForFrame(
         currentFrame,
@@ -642,11 +1114,14 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
     isPlaying,
     sfxEnabled,
     isCompareMode,
+    isTd2Mode,
     activeCompareLesson.id,
+    activeTd2Method.id,
     activeLesson.id,
     activeLesson.frames.length,
     safeStepIndex,
     currentCompareStep.sfx,
+    currentTd2Step.sfx,
     currentFrame,
   ]);
 
@@ -662,24 +1137,36 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
 
   const currentVideoTitle = isCompareMode
     ? activeCompareLesson.titleEn
-    : captionLang === 'ar'
-      ? activeLesson.titleAr
-      : activeLesson.titleFr;
+    : isTd2Mode
+      ? captionLang === 'ar'
+        ? `TD 2 · ${activeTd2Ex.titleAr}`
+        : `TD 2 · ${activeTd2Ex.titleFr}`
+      : captionLang === 'ar'
+        ? activeLesson.titleAr
+        : activeLesson.titleFr;
 
   const currentVideoSubtitle = isCompareMode
     ? captionLang === 'ar'
       ? activeCompareLesson.subtitleAr
       : activeCompareLesson.subtitleEn
-    : `${activeLesson.signature} · ${activePhaseLabel} (${safeStepIndex + 1}/${activeLesson.frames.length})`;
+    : isTd2Mode
+      ? captionLang === 'ar'
+        ? `${activeTd2Method.labelAr}: ${activeTd2Method.titleAr}`
+        : `${activeTd2Method.labelFr}: ${activeTd2Method.titleFr}`
+      : `${activeLesson.signature} · ${activePhaseLabel} (${safeStepIndex + 1}/${activeLesson.frames.length})`;
 
   const sandboxCode = isCompareMode
     ? activeCompareLesson.cards
         .map((c) => `# ${c.label}\n${c.codeLines.join('\n')}`)
         .join('\n\n')
-    : activeLesson.codeLines.join('\n');
+    : isTd2Mode
+      ? activeTd2Method.codeLines.join('\n')
+      : activeLesson.codeLines.join('\n');
   const sandboxLabel = isCompareMode
     ? `Python · ${activeCompareLesson.chipLabel}`
-    : `Python · ${activeLesson.signature}`;
+    : isTd2Mode
+      ? `TD 2 · Ex ${activeTd2Ex.number} (${activeTd2Method.labelFr})`
+      : `Python · ${activeLesson.signature}`;
 
   // Uniform fixed YouTube-style frame sizing across ALL 43 lessons!
   const playerContainerClass = isFullscreen
@@ -768,16 +1255,35 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {isTd2Mode && (
+              <span
+                data-testid="python-td2-audio-badge"
+                className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border ${
+                  td2VoiceEnabled
+                    ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-300'
+                    : 'bg-[#141B26] border-slate-700 text-slate-400'
+                }`}
+              >
+                <Mic className={`w-3 h-3 ${td2VoiceState === 'speaking' ? 'animate-pulse' : ''}`} />
+                <span>{uiLang === 'ar' ? 'بالصوت والصورة' : 'Audio + Vidéo'}</span>
+              </span>
+            )}
             <span
               dir="ltr"
               className="font-mono text-[11px] font-bold text-slate-400"
               data-testid={
-                isCompareMode ? 'python-course-step-counter' : 'python-course-duration-badge'
+                isCompareMode
+                  ? 'python-course-step-counter'
+                  : isTd2Mode
+                    ? 'python-td2-step-counter'
+                    : 'python-course-duration-badge'
               }
             >
               {isCompareMode
                 ? `${safeStepIndex + 1}/${activeCompareLesson.steps.length} · ${formatVideoClock(totalDurationMs)}`
-                : formatVideoClock(totalDurationMs)}
+                : isTd2Mode
+                  ? `${safeStepIndex + 1}/${activeTd2Method.steps.length} · ${formatVideoClock(totalDurationMs)}`
+                  : formatVideoClock(totalDurationMs)}
             </span>
 
             <button
@@ -827,6 +1333,16 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
               stepIndex={safeStepIndex}
               uiLang={uiLang}
               captionLang={captionLang}
+            />
+          ) : isTd2Mode ? (
+            <PythonTd2Stage
+              exercise={activeTd2Ex}
+              method={activeTd2Method}
+              stepIndex={safeStepIndex}
+              uiLang={uiLang}
+              captionLang={captionLang}
+              isVoiceSpeaking={td2VoiceEnabled && td2VoiceState === 'speaking'}
+              onJumpToPhase={handleJumpToTd2Phase}
             />
           ) : (
             <div className="flex-1 flex flex-col justify-between gap-2.5 min-h-0">
@@ -1054,6 +1570,37 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
                 )}
               </button>
 
+              {isTd2Mode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTd2VoiceEnabled((prev) => {
+                      const next = !prev;
+                      if (!next) stopTd2Voice();
+                      else td2LastSpokenKeyRef.current = '';
+                      return next;
+                    });
+                  }}
+                  data-testid="python-td2-voice-toggle"
+                  className={`inline-flex items-center justify-center gap-1 px-2.5 h-8 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                    td2VoiceEnabled
+                      ? 'bg-amber-400/20 border-amber-400/70 text-amber-300'
+                      : 'bg-[#141B26] border-slate-700 text-slate-400 hover:text-white'
+                  }`}
+                  title={uiLang === 'ar' ? 'تشغيل/كتم صوت الشرح' : 'Voix explicative'}
+                  aria-label={uiLang === 'ar' ? 'تشغيل/كتم صوت الشرح' : 'Voix explicative'}
+                >
+                  {td2VoiceEnabled ? (
+                    <Mic className={`w-3.5 h-3.5 ${td2VoiceState === 'speaking' ? 'animate-pulse' : ''}`} />
+                  ) : (
+                    <MicOff className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {uiLang === 'ar' ? 'صوت الشرح' : 'Voix'}
+                  </span>
+                </button>
+              )}
+
               <span
                 data-testid="python-course-clock"
                 className="font-mono text-[11px] font-semibold text-slate-300 px-1.5 whitespace-nowrap"
@@ -1170,6 +1717,30 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
             </span>
           </button>
 
+          {/* TD 2 Multi-Method Video Solutions Tab */}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isTd2Mode}
+            data-testid="python-track-tab-td2"
+            onClick={() => selectTab('td2')}
+            className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
+              isTd2Mode
+                ? 'bg-slate-900 text-amber-300'
+                : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+            }`}
+          >
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: isTd2Mode ? '#34D399' : '#10B981' }}
+              aria-hidden="true"
+            />
+            <span>{uiLang === 'ar' ? 'حلول TD 2' : 'Corrigé TD 2'}</span>
+            <span className={`text-[10px] font-mono ${isTd2Mode ? 'text-emerald-300' : 'text-emerald-700'}`}>
+              {allTd2Exercises.length}
+            </span>
+          </button>
+
           {PYTHON_TRACKS.map((track) => {
             const count = getPythonLessonsByTrack(track.id).length;
             const active = activeTab === track.id;
@@ -1201,50 +1772,171 @@ export const PythonCourseView: React.FC<PythonCourseViewProps> = ({
           })}
         </div>
 
-        {/* Lesson Chips inside the Active Playlist Track */}
-        <div
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5"
-          dir="ltr"
-        >
-          {isCompareMode
-            ? PYTHON_COMPARE_LESSONS.map((cmp) => {
-                const selected = cmp.id === activeCompareLesson.id;
-                return (
+        {/* Lesson Chips / TD 2 Exercises + Multi-Method Video Selector */}
+        {isTd2Mode ? (
+          <div className="space-y-2 pt-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
+                {allTd2Exercises.map((ex) => {
+                  const selected = ex.id === activeTd2Ex.id;
+                  return (
+                    <button
+                      key={ex.id}
+                      type="button"
+                      data-testid={`python-td2-ex-${ex.id}`}
+                      onClick={() => selectTd2Exercise(ex.id)}
+                      className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                        selected
+                          ? 'bg-slate-900 border-slate-900 text-amber-300 shadow-xs'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {ex.isCustom && (
+                        <Sparkles className="w-3 h-3 text-emerald-500 shrink-0" />
+                      )}
+                      <span>{ex.chipLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {customTdExercises.length > 0 && (
                   <button
-                    key={cmp.id}
                     type="button"
-                    data-testid={`python-compare-chip-${cmp.id}`}
-                    onClick={() => selectCompareLesson(cmp.id)}
-                    className={`shrink-0 px-3 py-1.5 rounded-lg font-mono text-xs font-bold border transition-all cursor-pointer whitespace-nowrap ${
-                      selected
-                        ? 'bg-amber-400 border-amber-400 text-slate-950 shadow-xs'
-                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                    }`}
+                    onClick={handleClearCustomTd2}
+                    title={uiLang === 'ar' ? 'حذف التمارين المضافة' : 'Effacer les imports'}
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
                   >
-                    {cmp.chipLabel}
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
-                );
-              })
-            : trackLessons.map((lesson) => {
-                const selected = lesson.id === activeLesson.id;
+                )}
+                <button
+                  type="button"
+                  data-testid="python-td2-import-btn"
+                  onClick={() => setShowTd2Import(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">
+                    {uiLang === 'ar' ? 'تحليل ملف TD 2' : 'Importer TD 2'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Method Videos Row: Video Method 1 | Video Method 2 | Video Method 3 */}
+            <div
+              className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2"
+              data-testid="python-td2-methods-bar"
+            >
+              <span className="text-[11px] font-bold text-slate-500 px-1 shrink-0">
+                {uiLang === 'ar' ? 'اختر فيديو الطريقة:' : 'Choisir la méthode :'}
+              </span>
+              {activeTd2Ex.methods.map((m) => {
+                const selected = m.id === activeTd2Method.id;
                 return (
                   <button
-                    key={lesson.id}
+                    key={m.id}
                     type="button"
-                    data-testid={`python-chip-${lesson.id}`}
-                    onClick={() => selectLesson(lesson.id)}
-                    className={`shrink-0 px-3 py-1.5 rounded-lg font-mono text-xs font-bold border transition-all cursor-pointer whitespace-nowrap ${
+                    data-testid={`python-td2-method-${m.methodNum}`}
+                    onClick={() => selectTd2Exercise(activeTd2Ex.id, m.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-2 ${
                       selected
                         ? 'bg-amber-400 border-amber-400 text-slate-950 shadow-xs'
-                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                        : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
                     }`}
                   >
-                    {lesson.chipLabel}
+                    <Play className={`w-3 h-3 shrink-0 ${selected ? 'fill-slate-950' : ''}`} />
+                    <span>
+                      {uiLang === 'ar'
+                        ? `${m.labelAr}: ${m.titleAr}`
+                        : `${m.labelFr}: ${m.titleFr}`}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                        selected
+                          ? 'bg-slate-950/15 text-slate-900'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {m.complexity}
+                    </span>
                   </button>
                 );
               })}
-        </div>
+            </div>
+          </div>
+        ) : (
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5"
+            dir="ltr"
+          >
+            {isCompareMode
+              ? PYTHON_COMPARE_LESSONS.map((cmp) => {
+                  const selected = cmp.id === activeCompareLesson.id;
+                  return (
+                    <button
+                      key={cmp.id}
+                      type="button"
+                      data-testid={`python-compare-chip-${cmp.id}`}
+                      onClick={() => selectCompareLesson(cmp.id)}
+                      className={`shrink-0 px-3 py-1.5 rounded-lg font-mono text-xs font-bold border transition-all cursor-pointer whitespace-nowrap ${
+                        selected
+                          ? 'bg-amber-400 border-amber-400 text-slate-950 shadow-xs'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {cmp.chipLabel}
+                    </button>
+                  );
+                })
+              : trackLessons.map((lesson) => {
+                  const selected = lesson.id === activeLesson.id;
+                  return (
+                    <button
+                      key={lesson.id}
+                      type="button"
+                      data-testid={`python-chip-${lesson.id}`}
+                      onClick={() => selectLesson(lesson.id)}
+                      className={`shrink-0 px-3 py-1.5 rounded-lg font-mono text-xs font-bold border transition-all cursor-pointer whitespace-nowrap ${
+                        selected
+                          ? 'bg-amber-400 border-amber-400 text-slate-950 shadow-xs'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {lesson.chipLabel}
+                    </button>
+                  );
+                })}
+          </div>
+        )}
       </div>
+
+      {/* Interactive AI Professor Discussion Tool (TD 2 only!) */}
+      {isTd2Mode && (
+        <PythonTd2TutorChat
+          exercise={activeTd2Ex}
+          method={activeTd2Method}
+          activeStep={currentTd2Step}
+          uiLang={uiLang}
+          onPauseVideo={() => {
+            stopTd2Voice();
+            setIsPlaying(false);
+          }}
+          className={isCompact ? 'max-w-4xl mx-auto' : 'w-full'}
+        />
+      )}
+
+      {showTd2Import && (
+        <PythonTd2ImportModal
+          uiLang={uiLang}
+          pythonMaterials={pythonMaterials}
+          onClose={() => setShowTd2Import(false)}
+          onImported={handleImportedTd2}
+        />
+      )}
     </div>
   );
 };

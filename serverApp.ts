@@ -2121,6 +2121,157 @@ Generate 8 to 10 alternating turns ("Prof", "Etudiant", "Prof", ...).`;
     }
   });
 
+  // AI Route 7b: Convert uploaded Python TD 2 PDF or pasted exercises into multi-method animated video lessons
+  app.post('/api/ai/python-td-video', async (req, res) => {
+    try {
+      const { materials, pastedText } = req.body ?? {};
+      const materialList: AiMaterialPayload[] = Array.isArray(materials) ? materials : [];
+      const cleanPaste = typeof pastedText === 'string' ? pastedText.trim() : '';
+
+      if (materialList.length === 0 && cleanPaste.length < 10) {
+        res.status(400).json({ error: 'Provide a TD file or pasted exercise text.' });
+        return;
+      }
+
+      const contentParts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [];
+      if (materialList.length > 0) {
+        const built = buildGeminiMaterialParts(materialList);
+        if (built.usableCount === 0 && cleanPaste.length < 10) {
+          res.status(400).json({ error: 'Could not read content from the selected TD file.' });
+          return;
+        }
+        contentParts.push(...built.parts);
+      }
+      if (cleanPaste) {
+        contentParts.push({ text: `Pasted Python TD exercises:\n${cleanPaste.slice(0, 12000)}` });
+      }
+
+      const ai = getAiClient();
+      const response = await generateContentWithFallback(ai, {
+        contents: {
+          parts: [
+            ...contentParts,
+            {
+              text: `You are a Python professor for DA2I university students.
+Read EVERY exercise in the attached TD document/text (up to 6 exercises).
+For EACH exercise, produce 2 to 3 genuinely DIFFERENT solution methods (e.g. Method 1: simple classic loop, Method 2: Pythonic/built-in shortcut, Method 3: optimized/alternative algorithm).
+For EACH method, create an interactive animated video sequence in CLEAR MODERN STANDARD ARABIC (plus concise French titles/labels) following this exact order of step phases:
+1. "problem" (المطلب: explain what is asked)
+2. "analysis" (التحليل: inputs, goal, edge cases)
+3. "strategy" (الطريقة: why this method works and its Big-O complexity)
+4. "code" (1-2 steps revealing lines smoothly with visibleLines/activeLine)
+5. "trace" (1-2 steps showing live variable values in vars[])
+6. "output" (show the real Python output string in "output")
+7. "summary" (الخلاصة: pros, cons, when to use it in exams)
+
+Rules:
+- Keep Python code clean, concise (<= 14 lines), and 100% syntactically valid.
+- Every sfx MUST be one of: "step", "condTrue", "condFalse", "output", "stop", "whoosh", "summary", "complete".
+- Every var tone MUST be one of: "default", "sky", "amber", "emerald", "rose".
+- durationMs between 2200 and 4500.
+- activeLine is 1-indexed inside codeLines.`,
+            },
+          ],
+        },
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              exercises: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    number: { type: Type.INTEGER },
+                    chipLabel: { type: Type.STRING },
+                    titleAr: { type: Type.STRING },
+                    titleFr: { type: Type.STRING },
+                    statementAr: { type: Type.STRING },
+                    statementFr: { type: Type.STRING },
+                    exampleInput: { type: Type.STRING },
+                    exampleOutput: { type: Type.STRING },
+                    inputsAr: { type: Type.STRING },
+                    goalAr: { type: Type.STRING },
+                    edgeCasesAr: { type: Type.STRING },
+                    methods: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          methodNum: { type: Type.INTEGER },
+                          titleAr: { type: Type.STRING },
+                          titleFr: { type: Type.STRING },
+                          levelTagAr: { type: Type.STRING },
+                          levelTagFr: { type: Type.STRING },
+                          complexity: { type: Type.STRING },
+                          prosAr: { type: Type.STRING },
+                          consAr: { type: Type.STRING },
+                          whenToUseAr: { type: Type.STRING },
+                          codeLines: { type: Type.ARRAY, items: { type: Type.STRING } },
+                          steps: {
+                            type: Type.ARRAY,
+                            items: {
+                              type: Type.OBJECT,
+                              properties: {
+                                phase: { type: Type.STRING },
+                                badgeAr: { type: Type.STRING },
+                                badgeFr: { type: Type.STRING },
+                                headlineAr: { type: Type.STRING },
+                                headlineFr: { type: Type.STRING },
+                                noteAr: { type: Type.STRING },
+                                noteFr: { type: Type.STRING },
+                                visibleLines: { type: Type.INTEGER },
+                                activeLine: { type: Type.INTEGER },
+                                highlightToken: { type: Type.STRING },
+                                vars: {
+                                  type: Type.ARRAY,
+                                  items: {
+                                    type: Type.OBJECT,
+                                    properties: {
+                                      name: { type: Type.STRING },
+                                      value: { type: Type.STRING },
+                                      tone: { type: Type.STRING },
+                                    },
+                                    required: ['name', 'value'],
+                                  },
+                                },
+                                output: { type: Type.STRING },
+                                durationMs: { type: Type.INTEGER },
+                                sfx: { type: Type.STRING },
+                              },
+                              required: ['phase', 'headlineAr', 'noteAr', 'visibleLines', 'durationMs', 'sfx'],
+                            },
+                          },
+                        },
+                        required: ['methodNum', 'titleAr', 'codeLines', 'steps'],
+                      },
+                    },
+                  },
+                  required: ['number', 'titleAr', 'statementAr', 'methods'],
+                },
+              },
+            },
+            required: ['exercises'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{"exercises":[]}').trim());
+      const exercises = Array.isArray(parsed.exercises) ? parsed.exercises.slice(0, 6) : [];
+      if (exercises.length === 0) {
+        res.status(502).json({ error: 'No exercises could be extracted from this TD.' });
+        return;
+      }
+      res.json({ exercises });
+    } catch (error) {
+      console.error('AI Python TD Video error:', error);
+      const formatted = formatAiErrorResponse(error, 'Failed to generate TD video solutions.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   // AI Route 8: Interactive Quick Question inside an active Podcast episode
   app.post('/api/ai/podcast-ask', async (req, res) => {
     try {
@@ -2203,6 +2354,196 @@ Rules:
     } catch (error) {
       console.error('AI Podcast Ask error:', error);
       const formatted = formatAiErrorResponse(error, 'Failed to answer podcast question.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // AI Route 9: Interactive Beginner-First Python TD 2 Professor ("Why?" & "What if?")
+  app.post('/api/ai/td2-tutor', async (req, res) => {
+    try {
+      const { exercise, method, activeStep, question, history, uiLang } = req.body ?? {};
+      const cleanQuestion = typeof question === 'string' ? question.trim().slice(0, 1000) : '';
+      if (!cleanQuestion) {
+        res.status(400).json({ error: 'يرجى كتابة سؤالك للأستاذ أولاً.' });
+        return;
+      }
+
+      const exTitle = typeof exercise?.titleAr === 'string' ? exercise.titleAr.slice(0, 200) : 'TD 2 Python';
+      const exStatement = typeof exercise?.statementAr === 'string' ? exercise.statementAr.slice(0, 1000) : '';
+      const exExampleIn = typeof exercise?.exampleInput === 'string' ? exercise.exampleInput.slice(0, 300) : '';
+      const exExampleOut = typeof exercise?.exampleOutput === 'string' ? exercise.exampleOutput.slice(0, 300) : '';
+
+      const methodTitle = typeof method?.titleAr === 'string' ? method.titleAr.slice(0, 200) : '';
+      const codeLines: string[] = Array.isArray(method?.codeLines)
+        ? method.codeLines.filter((l: unknown): l is string => typeof l === 'string').slice(0, 60)
+        : [];
+      const numberedCode = codeLines.map((line, i) => `${i + 1}: ${line}`).join('\n');
+
+      const stepLine =
+        activeStep && typeof activeStep.activeLine === 'number' ? activeStep.activeLine : null;
+      const stepHeadline =
+        activeStep && typeof activeStep.headlineAr === 'string' ? activeStep.headlineAr.slice(0, 250) : '';
+      const stepWhy =
+        activeStep && typeof activeStep.whyAr === 'string' ? activeStep.whyAr.slice(0, 400) : '';
+
+      const safeHistory = Array.isArray(history)
+        ? history
+            .filter(
+              (h: unknown): h is { role: string; text: string } =>
+                Boolean(h && typeof h === 'object' && typeof (h as { text?: unknown }).text === 'string'),
+            )
+            .slice(-6)
+            .map((h) => `${h.role === 'user' ? 'الطالب' : 'الأستاذ'}: ${h.text.slice(0, 500)}`)
+            .join('\n')
+        : '';
+
+      const ai = getAiClient();
+      const langNote =
+        uiLang === 'fr'
+          ? 'Give a rich, beginner-friendly French explanation in answerFr and a clear Modern Standard Arabic equivalent in answerAr.'
+          : 'Give a warm, patient, beginner-friendly explanation in CLEAR Modern Standard Arabic (العربية الفصحى) in answerAr (keep Python keywords exact inside backticks or short snippets so beginners recognize them), and a concise French summary in answerFr.';
+
+      const promptText = `You are a patient, master Python university professor tutoring a complete beginner inside DA2I TD 2.
+Exercise: ${exTitle}
+Statement: ${exStatement}
+Example Input: ${exExampleIn}
+Expected Output: ${exExampleOut}
+Active Method: ${methodTitle}
+Numbered Python Code:
+${numberedCode}
+
+Current Video Step: ${stepLine ? `Line ${stepLine}` : 'Overview'} — ${stepHeadline}
+${stepWhy ? `Step Why: ${stepWhy}` : ''}
+
+${safeHistory ? `Recent Conversation:\n${safeHistory}\n` : ''}
+Student Question: "${cleanQuestion}"
+
+Teaching Rules:
+1. Talk directly to a beginner like a real caring professor ("يا بني / لاحظ هنا / سؤال ممتاز...").
+2. If the student asks "ماذا لو..." (what if we remove/change/move a line, operator, indentation, parameter, or variable):
+   - Explain CLEARLY **why** the original line exists.
+   - Show the EXACT effect on execution: either the exact Python error (NameError, SyntaxError, TypeError, ValueError, ZeroDivisionError) OR the exact changed output.
+   - Compare Before vs After concisely.
+3. Also mention any other helpful beginner trap related to that line if relevant.
+4. Keep answerAr crisp (3-6 sentences, max 900 chars, zero repetition, no walls of markdown).
+5. Keep answerFr concise (2-4 sentences, max 600 chars).
+6. Put a short modified Python snippet ONLY if it clarifies the change in "changedCodeSnippet" (max 15 lines, else empty string).
+7. Put the exact resulting output or error name in "predictedOutput" (max 200 chars, e.g. "NameError: name 'ch2' is not defined" or "['etudiants']" or empty string).
+8. Provide 2-3 natural follow-up "ماذا لو...؟" questions in Arabic inside "followUpWhatIfs" (keep each under 65 chars).
+9. Do NOT repeat words, characters, or lines. Keep JSON compact and valid.
+10. ${langNote}`;
+
+      const schemaConfig = {
+        type: Type.OBJECT,
+        properties: {
+          answerAr: { type: Type.STRING },
+          answerFr: { type: Type.STRING },
+          changedCodeSnippet: { type: Type.STRING },
+          predictedOutput: { type: Type.STRING },
+          followUpWhatIfs: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+        },
+        required: ['answerAr', 'answerFr'],
+      };
+
+      const safeParseTutorPayload = (rawText: string): Record<string, unknown> | null => {
+        const cleaned = rawText
+          .trim()
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        if (!cleaned) return null;
+        try {
+          const parsed = JSON.parse(cleaned);
+          return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+        } catch {
+          // Recover cleanly if a model ever truncates mid-string near the token cap
+          const decodeJsonFragment = (key: string): string => {
+            const re = new RegExp(`"${key}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)`);
+            const match = cleaned.match(re);
+            if (!match || !match[1]) return '';
+            const safeSlice = match[1].replace(/\\+$/, '');
+            try {
+              return JSON.parse(`"${safeSlice}"`);
+            } catch {
+              return safeSlice.replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+            }
+          };
+          const answerAr = decodeJsonFragment('answerAr').trim();
+          const answerFr = decodeJsonFragment('answerFr').trim();
+          if (!answerAr && !answerFr) return null;
+          return {
+            answerAr: answerAr.slice(0, 2000),
+            answerFr: answerFr.slice(0, 1500),
+            changedCodeSnippet: decodeJsonFragment('changedCodeSnippet').slice(0, 1200),
+            predictedOutput: decodeJsonFragment('predictedOutput').slice(0, 400),
+            followUpWhatIfs: [],
+          };
+        }
+      };
+
+      const callTutor = async (maxTokens: number, extraRule = '') =>
+        generateContentWithFallback(ai, {
+          contents: {
+            parts: [{ text: extraRule ? `${promptText}\n${extraRule}` : promptText }],
+          },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            maxOutputTokens: maxTokens,
+            responseMimeType: 'application/json',
+            responseSchema: schemaConfig,
+          },
+        });
+
+      let response = await callTutor(1600);
+      let parsed = safeParseTutorPayload(String(response.text ?? ''));
+
+      if (!parsed || (!String(parsed.answerAr || '').trim() && !String(parsed.answerFr || '').trim())) {
+        response = await callTutor(
+          1000,
+          'CRITICAL: Respond concisely in valid closed JSON with short answerAr (max 5 sentences) and answerFr (max 3 sentences).',
+        );
+        parsed = safeParseTutorPayload(String(response.text ?? ''));
+      }
+
+      if (!parsed) {
+        res.status(502).json({
+          error: 'تعذّر تنسيق ردّ الأستاذ الذكي هذه المرة، يرجى إعادة إرسال السؤال.',
+        });
+        return;
+      }
+
+      const followUpWhatIfs = Array.isArray(parsed.followUpWhatIfs)
+        ? parsed.followUpWhatIfs
+            .filter((q: unknown): q is string => typeof q === 'string' && q.trim().length > 0)
+            .map((q) => q.trim().slice(0, 90))
+            .slice(0, 3)
+        : [];
+
+      const answerAr = String(parsed.answerAr || parsed.answerFr || '').trim().slice(0, 2500);
+      const answerFr = String(parsed.answerFr || parsed.answerAr || '').trim().slice(0, 2000);
+      const changedCodeSnippet =
+        typeof parsed.changedCodeSnippet === 'string' ? parsed.changedCodeSnippet.trim().slice(0, 1500) : '';
+      const predictedOutput =
+        typeof parsed.predictedOutput === 'string' ? parsed.predictedOutput.trim().slice(0, 400) : '';
+
+      res.json({
+        reply: {
+          id: `td2qa_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`,
+          question: cleanQuestion,
+          answerAr,
+          answerFr,
+          ...(changedCodeSnippet ? { changedCodeSnippet } : {}),
+          ...(predictedOutput ? { predictedOutput } : {}),
+          followUpWhatIfs,
+          createdAtMs: Date.now(),
+        },
+      });
+    } catch (error) {
+      console.error('AI TD 2 Tutor error:', error);
+      const formatted = formatAiErrorResponse(error, 'تعذر الاتصال بالأستاذ الذكي حالياً، حاول بعد لحظة.');
       res.status(formatted.status).json({ error: formatted.message });
     }
   });

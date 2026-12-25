@@ -29,6 +29,20 @@ export interface AuthUserSummary {
   providerIds: string[];
 }
 
+export type AccessRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface AccessRequestRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  status: AccessRequestStatus;
+  requestedAtMs: number;
+  updatedAtMs: number;
+  reviewedBy?: string;
+  reviewedAtMs?: number;
+}
+
 export interface ModuleLogoRecord {
   moduleId: string;
   dataUrl: string;
@@ -182,6 +196,8 @@ export interface StudyTaskItem {
   targetType?: StudyTaskTargetType;
   targetMaterialId?: string;
   targetMaterialTitle?: string;
+  exerciseScope?: 'full' | 'selected';
+  selectedExercises?: string[];
   notifyOnDevice?: boolean;
   completed: boolean;
   createdAtMs: number;

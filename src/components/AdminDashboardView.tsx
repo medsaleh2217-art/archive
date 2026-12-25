@@ -14,13 +14,18 @@ import {
   Plus,
   ShieldCheck,
   Trash2,
+  UserCheck,
+  Users,
   XCircle,
 } from 'lucide-react';
 import type {
   AcademicModule,
+  AccessRequestRecord,
+  AccessRequestStatus,
   CohortMaterial,
   MaterialStatus,
   ModuleLogoRecord,
+  UiLang,
 } from '../types';
 import { getCategoryLabel, type UiDictionary } from '../utils/i18n';
 import { getEffectiveMaterialStatus, partitionMaterialsByStatus } from '../utils/studyLogic';
@@ -46,6 +51,11 @@ interface AdminDashboardViewProps {
   onOpenUpload: () => void;
   onSyncAllToFirebase: () => Promise<void>;
   onUploadModuleLogo: (moduleId: string, file: File) => Promise<void>;
+  accessRequests?: AccessRequestRecord[];
+  initialTab?: 'requests' | 'pending' | 'all' | 'logos';
+  uiLang?: UiLang;
+  onUpdateAccessRequest?: (uid: string, status: AccessRequestStatus) => Promise<void>;
+  onDeleteAccessRequest?: (uid: string) => Promise<void>;
   onBackHome: () => void;
 }
 
@@ -70,9 +80,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onOpenUpload,
   onSyncAllToFirebase,
   onUploadModuleLogo,
+  accessRequests = [],
+  initialTab,
+  uiLang = 'ar',
+  onUpdateAccessRequest,
+  onDeleteAccessRequest,
   onBackHome,
 }) => {
-  const [activeTab, setActiveTab] = useState<'pending' | 'all' | 'logos'>('pending');
+  const isAr = uiLang === 'ar';
+  const pendingRequestsCount = useMemo(
+    () => accessRequests.filter((r) => r.status === 'pending').length,
+    [accessRequests]
+  );
+  const [activeTab, setActiveTab] = useState<'requests' | 'pending' | 'all' | 'logos'>(
+    initialTab ?? (pendingRequestsCount > 0 ? 'requests' : 'pending')
+  );
   const [statusFilter, setStatusFilter] = useState<'all' | MaterialStatus>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [uploadingLogoId, setUploadingLogoId] = useState<string | null>(null);
@@ -173,6 +195,29 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       <div className="inline-flex flex-wrap items-center bg-white/90 p-1.5 rounded-2xl border border-slate-200/90 shadow-2xs gap-1">
         <button
           type="button"
+          data-testid="admin-tab-requests"
+          onClick={() => setActiveTab('requests')}
+          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-2 ${
+            activeTab === 'requests'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>{isAr ? 'طلبات الانضمام' : "Demandes d'accès"}</span>
+          <span
+            className={`font-mono text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${
+              pendingRequestsCount > 0 && activeTab !== 'requests'
+                ? 'bg-rose-500 text-white'
+                : 'bg-black/15'
+            }`}
+          >
+            {pendingRequestsCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('pending')}
           className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-2 ${
             activeTab === 'pending'
@@ -235,6 +280,153 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </a>
           )}
         </div>
+      )}
+
+      {/* TAB 0: JOIN / ACCESS REQUESTS */}
+      {activeTab === 'requests' && (
+        <section className="space-y-3.5" data-testid="admin-requests-panel">
+          {accessRequests.length === 0 ? (
+            <div className="bg-white/95 rounded-3xl border border-slate-200/80 p-10 text-center space-y-2.5 shadow-ai-card">
+              <UserCheck className="w-10 h-10 text-emerald-500 mx-auto" />
+              <h3 className="text-base font-bold text-slate-900">
+                {isAr ? 'لا توجد طلبات انضمام حالياً' : "Aucune demande d'accès"}
+              </h3>
+              <p className="text-sm text-slate-500 max-w-md mx-auto">
+                {isAr
+                  ? 'عندما يسجل أي مستخدم جديد عبر Google أو البريد الإلكتروني سيظهر طلبه هنا مباشرة مع إشعار فوري.'
+                  : "Lorsqu'un nouvel utilisateur se connecte, sa demande apparaîtra ici en temps réel."}
+              </p>
+            </div>
+          ) : (
+            accessRequests.map((req) => {
+              const isBusy = busyId === `req_${req.uid}`;
+              const statusBadge =
+                req.status === 'approved'
+                  ? {
+                      label: isAr ? 'مقبول' : 'Approuvé',
+                      cls: 'bg-emerald-100 text-emerald-800',
+                    }
+                  : req.status === 'rejected'
+                  ? {
+                      label: isAr ? 'مرفوض' : 'Refusé',
+                      cls: 'bg-rose-100 text-rose-800',
+                    }
+                  : {
+                      label: isAr ? 'بانتظار الموافقة' : 'En attente',
+                      cls: 'bg-amber-100 text-amber-800',
+                    };
+
+              return (
+                <article
+                  key={req.uid}
+                  className={`bg-white/95 rounded-2xl border p-4 sm:p-5 shadow-ai-card flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                    req.status === 'pending'
+                      ? 'border-amber-300'
+                      : req.status === 'approved'
+                      ? 'border-emerald-200'
+                      : 'border-rose-200/80'
+                  }`}
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-bold text-sm flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
+                      {req.photoURL ? (
+                        <img
+                          src={req.photoURL}
+                          alt={req.displayName}
+                          className="w-full h-full object-cover"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        (req.displayName || req.email || 'U').slice(0, 2).toUpperCase()
+                      )}
+                    </div>
+
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-extrabold text-slate-900 truncate">
+                          {req.displayName}
+                        </p>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${statusBadge.cls}`}
+                        >
+                          {statusBadge.label}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 truncate ltr-academic" dir="ltr">
+                        {req.email}
+                      </p>
+                      <p className="text-[11px] text-slate-400 font-mono" dir="ltr">
+                        {new Date(req.requestedAtMs).toLocaleString(isAr ? 'ar-EG' : 'fr-FR')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-center">
+                    {req.status !== 'approved' && onUpdateAccessRequest && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void handleAction(`req_${req.uid}`, () =>
+                            onUpdateAccessRequest(req.uid, 'approved')
+                          )
+                        }
+                        className="btn-premium inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isAr ? 'موافقة' : 'Approuver'}</span>
+                      </button>
+                    )}
+
+                    {req.status !== 'rejected' && onUpdateAccessRequest && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void handleAction(`req_${req.uid}`, () =>
+                            onUpdateAccessRequest(req.uid, 'rejected')
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>
+                          {req.status === 'approved'
+                            ? isAr
+                              ? 'إيقاف الدخول'
+                              : 'Révoquer'
+                            : isAr
+                            ? 'رفض'
+                            : 'Refuser'}
+                        </span>
+                      </button>
+                    )}
+
+                    {onDeleteAccessRequest && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void handleAction(`req_${req.uid}`, () =>
+                            onDeleteAccessRequest(req.uid)
+                          )
+                        }
+                        aria-label={isAr ? `حذف طلب ${req.displayName}` : `Supprimer ${req.displayName}`}
+                        className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </section>
       )}
 
       {/* TAB 1: PENDING APPROVALS */}

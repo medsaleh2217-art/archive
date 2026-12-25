@@ -1,19 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Bell,
   BellOff,
   BellRing,
   BookOpen,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   Circle,
   Clock,
   ExternalLink,
   FileText,
-  Gauge,
   Layers,
   Loader2,
   Pause,
@@ -21,11 +22,11 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
-  Target,
   Timer,
   Trash2,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import type {
   AcademicModule,
@@ -47,6 +48,8 @@ import {
   sanitizeScheduleTime,
   sortStudyTasks,
 } from '../utils/studyLogic';
+import { formatTaskDateHuman } from '../utils/exerciseDetector';
+import { SubjectPlannerPanel, type PlannerSubjectBadge } from './SubjectPlannerPanel';
 
 interface StudyPlannerViewProps {
   tasks: StudyTaskItem[];
@@ -66,6 +69,7 @@ interface StudyPlannerViewProps {
   focusAlarmActive: boolean;
   focusSoundEnabled: boolean;
   notificationPermission: DeviceNotificationPermissionState;
+  getModuleBadge?: (moduleId: string) => PlannerSubjectBadge;
   onSelectFocusDuration: (minutes: number) => void;
   onToggleFocusRunning: () => void;
   onResetFocusTimer: () => void;
@@ -85,6 +89,67 @@ interface StudyPlannerViewProps {
 
 type TaskFilter = 'all' | 'today' | 'pending' | 'completed';
 
+const DEFAULT_FALLBACK_BADGE = (mod: AcademicModule): PlannerSubjectBadge => ({
+  iconType: 'text',
+  iconValue: mod.code.slice(0, 2).toUpperCase(),
+  gradient: 'from-blue-600 to-indigo-600',
+  shortName: mod.titleFr,
+});
+
+interface MiniReadinessRingProps {
+  pct: number;
+  size?: number;
+}
+
+const MiniReadinessRing: React.FC<MiniReadinessRingProps> = ({ pct, size = 44 }) => {
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  const strokeWidth = 4;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference * (1 - clamped / 100);
+  const strokeColor =
+    clamped >= 75 ? '#10b981' : clamped >= 40 ? '#f59e0b' : '#2563eb';
+  const textColor =
+    clamped >= 75 ? 'text-emerald-700' : clamped >= 40 ? 'text-amber-700' : 'text-blue-700';
+
+  return (
+    <div
+      className="relative shrink-0 flex items-center justify-center"
+      style={{ width: size, height: size }}
+      dir="ltr"
+    >
+      <svg width={size} height={size} className="-rotate-90">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="#e2e8f0"
+          strokeWidth={strokeWidth}
+        />
+        <motion.circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          initial={{ strokeDashoffset: circumference }}
+          animate={{ strokeDashoffset }}
+          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+        />
+      </svg>
+      <span
+        className={`absolute font-mono text-[10px] font-extrabold tabular-nums ${textColor}`}
+      >
+        {clamped}%
+      </span>
+    </div>
+  );
+};
+
 export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
   tasks,
   modules,
@@ -103,6 +168,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
   focusAlarmActive,
   focusSoundEnabled,
   notificationPermission,
+  getModuleBadge,
   onSelectFocusDuration,
   onToggleFocusRunning,
   onResetFocusTimer,
@@ -119,8 +185,15 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
   onOpenSubjectTool,
   onBackHome,
 }) => {
+  const isAr = uiLang === 'ar';
   const todayIso = new Date().toISOString().slice(0, 10);
 
+  // Selected subject card whose readiness + file/exercise scheduler drawer is expanded
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
+  const subjectPanelRef = useRef<HTMLDivElement | null>(null);
+
+  // Quick manual add drawer (collapsed by default so subject cards shine cleanly)
+  const [quickAddOpen, setQuickAddOpen] = useState<boolean>(Boolean(prefilledTitle));
   const [title, setTitle] = useState(prefilledTitle);
   const [moduleId, setModuleId] = useState(defaultModuleId);
   const [dueDate, setDueDate] = useState(todayIso);
@@ -131,12 +204,16 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
   const [targetType, setTargetType] = useState<StudyTaskTargetType>('general');
   const [targetMaterialId, setTargetMaterialId] = useState<string>('');
   const [notifyOnDevice, setNotifyOnDevice] = useState<boolean>(true);
+
+  // Schedule timeline filters
   const [filter, setFilter] = useState<TaskFilter>('all');
+  const [scheduleSubjectFilter, setScheduleSubjectFilter] = useState<string>('all');
   const [customMinutesInput, setCustomMinutesInput] = useState<string>(String(focusDurationMinutes));
 
   useEffect(() => {
     if (prefilledTitle) {
       setTitle(prefilledTitle);
+      setQuickAddOpen(true);
     }
   }, [prefilledTitle]);
 
@@ -148,6 +225,71 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
     setCustomMinutesInput(String(focusDurationMinutes));
   }, [focusDurationMinutes]);
 
+  // Smooth scroll when user clicks a subject card to open its panel
+  const handleToggleSubjectCard = (id: string) => {
+    setSelectedSubjectId((prev) => {
+      const next = prev === id ? null : id;
+      if (next) {
+        window.setTimeout(() => {
+          subjectPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }, 90);
+      }
+      return next;
+    });
+  };
+
+  const resolveBadge = (mod: AcademicModule): PlannerSubjectBadge => {
+    if (getModuleBadge) return getModuleBadge(mod.id);
+    return DEFAULT_FALLBACK_BADGE(mod);
+  };
+
+  const summaryMap = useMemo(() => {
+    const map = new Map<string, ModuleReadinessSummary>();
+    for (const s of readinessSummaries) {
+      map.set(s.moduleId, s);
+    }
+    return map;
+  }, [readinessSummaries]);
+
+  const moduleMap = useMemo(() => {
+    const map = new Map<string, AcademicModule>();
+    for (const m of modules) {
+      map.set(m.id, m);
+    }
+    return map;
+  }, [modules]);
+
+  const materialsCountByModule = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of materials) {
+      map.set(m.moduleId, (map.get(m.moduleId) ?? 0) + 1);
+    }
+    return map;
+  }, [materials]);
+
+  const pendingCountByModule = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of tasks) {
+      if (!t.completed) {
+        map.set(t.moduleId, (map.get(t.moduleId) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [tasks]);
+
+  const avgReadinessPct = useMemo(() => {
+    if (readinessSummaries.length === 0) return 0;
+    const sum = readinessSummaries.reduce((acc, s) => acc + s.scorePct, 0);
+    return Math.round(sum / readinessSummaries.length);
+  }, [readinessSummaries]);
+
+  const todayPendingCount = useMemo(
+    () => tasks.filter((t) => t.dueDate === todayIso && !t.completed).length,
+    [tasks, todayIso]
+  );
+
+  const selectedSubject = selectedSubjectId ? moduleMap.get(selectedSubjectId) ?? null : null;
+
   const moduleMaterials = useMemo(() => {
     const modFiles = materials.filter((m) => m.moduleId === moduleId);
     if (targetType === 'td') {
@@ -156,7 +298,6 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
     return modFiles;
   }, [materials, moduleId, targetType]);
 
-  // Keep selected material ID synced with chosen module/targetType
   useEffect(() => {
     if (targetType === 'material' || targetType === 'td') {
       if (moduleMaterials.length === 0) {
@@ -178,28 +319,23 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
   const stats = useMemo(() => computeTaskCompletionStats(tasks), [tasks]);
 
   const visibleTasks = useMemo(() => {
-    const sorted = sortStudyTasks(tasks);
+    let filtered = sortStudyTasks(tasks);
+    if (scheduleSubjectFilter !== 'all') {
+      filtered = filtered.filter((t) => t.moduleId === scheduleSubjectFilter);
+    }
     switch (filter) {
       case 'today':
-        return sorted.filter((t) => t.dueDate === todayIso);
+        return filtered.filter((t) => t.dueDate === todayIso);
       case 'pending':
-        return sorted.filter((t) => !t.completed);
+        return filtered.filter((t) => !t.completed);
       case 'completed':
-        return sorted.filter((t) => t.completed);
+        return filtered.filter((t) => t.completed);
       default:
-        return sorted;
+        return filtered;
     }
-  }, [tasks, filter, todayIso]);
+  }, [tasks, filter, scheduleSubjectFilter, todayIso]);
 
   const scheduleDays = useMemo(() => groupTasksByScheduleDay(visibleTasks), [visibleTasks]);
-
-  const moduleTitleMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const m of modules) {
-      map.set(m.id, m.titleFr);
-    }
-    return map;
-  }, [modules]);
 
   const handleApplyCustomMinutes = () => {
     const parsed = clampFocusDurationMinutes(customMinutesInput, 1, 180, focusDurationMinutes);
@@ -223,14 +359,14 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
         ? moduleMaterials.find((m) => m.id === targetMaterialId)
         : undefined;
 
-    const modName = moduleTitleMap.get(moduleId) ?? moduleId;
+    const modName = moduleMap.get(moduleId)?.titleFr ?? moduleId;
     const autoTitle =
       targetType === 'flashcards'
-        ? uiLang === 'ar'
+        ? isAr
           ? `مراجعة بطاقات ${modName}`
           : `Réviser flashcards ${modName}`
         : linkedMaterial
-        ? uiLang === 'ar'
+        ? isAr
           ? `مراجعة ${linkedMaterial.title}`
           : `Réviser ${linkedMaterial.title}`
         : '';
@@ -252,6 +388,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
         ? {
             targetMaterialId: linkedMaterial.id,
             targetMaterialTitle: linkedMaterial.title,
+            exerciseScope: 'full' as const,
           }
         : {}),
       notifyOnDevice,
@@ -260,6 +397,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
     });
     setTitle('');
     setDueTime('');
+    setQuickAddOpen(false);
   };
 
   const getPriorityBadge = (p: StudyTaskPriority) => {
@@ -293,7 +431,22 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
       case 'examen':
         return dict.catExamen;
       default:
-        return uiLang === 'ar' ? 'مراجعة' : 'Révision';
+        return isAr ? 'مراجعة' : 'Révision';
+    }
+  };
+
+  const getKindColor = (k: StudyTaskKind) => {
+    switch (k) {
+      case 'cours':
+        return 'bg-sky-50 text-sky-700 border-sky-200/70';
+      case 'td':
+        return 'bg-indigo-50 text-indigo-700 border-indigo-200/70';
+      case 'devoir':
+        return 'bg-amber-50 text-amber-700 border-amber-200/70';
+      case 'examen':
+        return 'bg-rose-50 text-rose-700 border-rose-200/70';
+      default:
+        return 'bg-slate-100 text-slate-700 border-slate-200/70';
     }
   };
 
@@ -305,7 +458,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
           : dict.plannerTargetTd;
       case 'material':
         return task.targetMaterialTitle
-          ? `${dict.plannerTargetMaterial}: ${task.targetMaterialTitle}`
+          ? task.targetMaterialTitle
           : dict.plannerTargetMaterial;
       case 'flashcards':
         return dict.plannerTargetFlashcards;
@@ -316,37 +469,30 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
+      initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24 }}
+      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
       className="space-y-6 pb-20"
     >
-      {/* Top Planner Header + Customizable Focus Timer Widget */}
+      {/* Top Planner Hero Header + Customizable Focus Timer Card */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-ai-card flex flex-col justify-between gap-5">
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={onBackHome}
-              className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-blue-600 hover:text-blue-700 bg-blue-50/80 hover:bg-blue-100/80 px-4 py-2 rounded-full transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
-              <span>{dict.backToHome}</span>
-            </button>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-                  {dict.plannerTitle}
-                </h1>
-                <p className="text-sm text-slate-600 mt-1">{dict.plannerSubtitle}</p>
-              </div>
+        <div className="lg:col-span-7 bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-ai-card flex flex-col justify-between gap-6">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-blue-600 hover:text-blue-700 bg-blue-50/80 hover:bg-blue-100/80 px-4 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+                <span>{dict.backToHome}</span>
+              </button>
 
               <button
                 type="button"
                 onClick={onGenerateAiPlan}
                 disabled={isGeneratingAiPlan || !hasUploadedMaterials}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 transition-all shadow-sm cursor-pointer"
+                className="btn-premium inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 transition-all shadow-sm cursor-pointer whitespace-nowrap"
               >
                 {isGeneratingAiPlan ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -358,22 +504,75 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
                 </span>
               </button>
             </div>
+
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                {dict.plannerTitle}
+              </h1>
+              <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                {isAr
+                  ? 'اختر أي مادة لمتابعة مدى استعدادك وملفاتك المختبرة، ثم حدد الملف والتمارين والتوقيت الدقيق للمراجعة.'
+                  : 'Choisissez une matière pour suivre votre préparation et planifier un fichier ou des exercices précis.'}
+              </p>
+            </div>
           </div>
 
-          <div className="space-y-2 pt-2 border-t border-slate-100">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-              <span dir="ltr" className="font-mono tabular-nums">
-                {stats.completed} / {stats.total}
-              </span>
-              <span dir="ltr" className="font-mono tabular-nums">
-                {stats.pct}%
-              </span>
+          {/* Clean unboxed KPI row + Animated overall progress bar */}
+          <div className="space-y-4 pt-4 border-t border-slate-100">
+            <div className="grid grid-cols-3 gap-4">
+              <div>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  {isAr ? 'مهام اليوم المتبقية' : "Restant aujourd'hui"}
+                </p>
+                <p className="text-xl sm:text-2xl font-extrabold text-slate-900 font-mono tabular-nums mt-0.5">
+                  {todayPendingCount}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  {isAr ? 'المكتملة / الكل' : 'Terminées / Total'}
+                </p>
+                <p
+                  className="text-xl sm:text-2xl font-extrabold text-blue-600 font-mono tabular-nums mt-0.5"
+                  dir="ltr"
+                >
+                  {stats.completed}/{stats.total}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  {isAr ? 'متوسط الاستعداد' : 'Préparation moy.'}
+                </p>
+                <p
+                  className={`text-xl sm:text-2xl font-extrabold font-mono tabular-nums mt-0.5 ${
+                    avgReadinessPct >= 75
+                      ? 'text-emerald-600'
+                      : avgReadinessPct >= 40
+                      ? 'text-amber-600'
+                      : 'text-slate-900'
+                  }`}
+                  dir="ltr"
+                >
+                  {avgReadinessPct}%
+                </p>
+              </div>
             </div>
-            <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-blue-600 to-indigo-600 rounded-full transition-all duration-300"
-                style={{ width: `${stats.pct}%` }}
-              />
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                <span>{isAr ? 'تقدم إنجاز جدول المراجعة' : 'Progression du planning'}</span>
+                <span dir="ltr" className="font-mono tabular-nums text-slate-700">
+                  {stats.pct}%
+                </span>
+              </div>
+              <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                <motion.div
+                  className="h-full bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500 rounded-full"
+                  initial={{ width: 0 }}
+                  animate={{ width: `${stats.pct}%` }}
+                  transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -398,7 +597,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
                 type="button"
                 onClick={onTestFocusSound}
                 data-testid="focus-test-sound-btn"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#232D3F] hover:bg-[#2E3B52] text-amber-300 border border-[#34435C] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#232D3F] hover:bg-[#2E3B52] text-amber-300 border border-[#34435C] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <BellRing className="w-3 h-3" />
                 <span>{dict.pomodoroTestSoundBtn}</span>
@@ -406,8 +605,12 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
               <button
                 type="button"
                 onClick={onToggleFocusSound}
-                aria-label={focusSoundEnabled ? dict.pomodoroSoundOnLabel : dict.pomodoroSoundMutedLabel}
-                title={focusSoundEnabled ? dict.pomodoroSoundOnLabel : dict.pomodoroSoundMutedLabel}
+                aria-label={
+                  focusSoundEnabled ? dict.pomodoroSoundOnLabel : dict.pomodoroSoundMutedLabel
+                }
+                title={
+                  focusSoundEnabled ? dict.pomodoroSoundOnLabel : dict.pomodoroSoundMutedLabel
+                }
                 className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                   focusSoundEnabled
                     ? 'bg-blue-600/20 border-blue-500/40 text-blue-300'
@@ -423,14 +626,17 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
             </div>
           </div>
 
-          {/* Preset Duration Pills: 20, 25, 30, 45, 60 (1h) + Custom */}
           <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={dict.pomodoroLabel}>
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label={dict.pomodoroLabel}
+            >
               {FOCUS_TIMER_PRESETS_MINUTES.map((presetMin) => {
                 const isSelected = focusDurationMinutes === presetMin;
                 const label =
                   presetMin === 60
-                    ? uiLang === 'ar'
+                    ? isAr
                       ? '60 د (ساعة)'
                       : '60m (1h)'
                     : `${presetMin} ${dict.pomodoroMinutesUnit}`;
@@ -440,7 +646,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
                     type="button"
                     data-testid={`focus-preset-${presetMin}`}
                     onClick={() => onSelectFocusDuration(presetMin)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer tabular-nums ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer tabular-nums whitespace-nowrap ${
                       isSelected
                         ? 'bg-blue-600 text-white shadow-sm'
                         : 'bg-[#232D3F] hover:bg-[#2E3B52] text-slate-300 border border-[#34435C]'
@@ -472,7 +678,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
                 <button
                   type="button"
                   onClick={handleApplyCustomMinutes}
-                  className="text-[10px] font-bold text-blue-300 hover:text-white cursor-pointer"
+                  className="text-[10px] font-bold text-blue-300 hover:text-white cursor-pointer whitespace-nowrap"
                 >
                   {dict.pomodoroPresetCustomLabel}
                 </button>
@@ -503,7 +709,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
               <button
                 type="button"
                 onClick={onDismissFocusAlarm}
-                className="shrink-0 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer"
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
               >
                 {dict.pomodoroDismissAlarmBtn}
               </button>
@@ -515,7 +721,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
               type="button"
               data-testid="focus-start-pause-btn"
               onClick={onToggleFocusRunning}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer whitespace-nowrap"
             >
               {focusRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
               <span>{focusRunning ? dict.pomodoroPause : dict.pomodoroStart}</span>
@@ -525,7 +731,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
               type="button"
               onClick={onResetFocusTimer}
               aria-label={dict.pomodoroReset}
-              className="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-200 bg-[#232D3F] hover:bg-[#2E3B52] border border-[#34435C] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-200 bg-[#232D3F] hover:bg-[#2E3B52] border border-[#34435C] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>{dict.pomodoroReset}</span>
@@ -586,7 +792,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
               type="button"
               onClick={onRequestNotificationPermission}
               data-testid="enable-device-notifications-btn"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors cursor-pointer whitespace-nowrap"
             >
               <Bell className="w-3.5 h-3.5" />
               <span>{dict.plannerNotifyEnableBtn}</span>
@@ -597,7 +803,7 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
               type="button"
               onClick={onSendTestNotification}
               data-testid="test-device-notification-btn"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors cursor-pointer whitespace-nowrap"
             >
               <BellRing className="w-3.5 h-3.5 text-blue-600" />
               <span>{dict.plannerNotifyTestBtn}</span>
@@ -606,359 +812,537 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
         </div>
       </section>
 
-      {/* Exam Readiness Dashboard */}
-      {readinessSummaries.length > 0 && (
-        <section
-          data-testid="readiness-dashboard"
-          className="bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card space-y-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Gauge className="w-5 h-5 text-blue-600 shrink-0" />
-              <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                {dict.readinessSectionTitle}
-              </h2>
-            </div>
-            <span className="text-xs font-mono text-slate-500 tabular-nums" dir="ltr">
-              {readinessSummaries.filter((r) => r.totalMaterials > 0).length} / {readinessSummaries.length}
-            </span>
+      {/* SUBJECT CARDS GRID — Matches home page `.course-card` design with animations */}
+      <section data-testid="readiness-dashboard" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+          <div>
+            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+              {isAr ? 'موادك الدراسية وخطة المراجعة' : 'Vos matières et planning de révision'}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              {isAr
+                ? 'اضغط على أي بطاقة مادة لفتح لوحة الاستعداد والملفات وتحديد التمارين بدقة'
+                : 'Cliquez sur une matière pour ouvrir son suivi et planifier ses fichiers ou exercices'}
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {readinessSummaries.map((summary) => {
-              const mod = modules.find((m) => m.id === summary.moduleId);
-              if (!mod) return null;
-              const isHighReady = summary.scorePct >= 75;
-              const isMidReady = summary.scorePct >= 40 && summary.scorePct < 75;
-              const barColor = isHighReady
+          <button
+            type="button"
+            data-testid="toggle-quick-add-btn"
+            onClick={() => setQuickAddOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-2xs transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {quickAddOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5 text-blue-600" />}
+            <span>
+              {quickAddOpen
+                ? isAr
+                  ? 'إغلاق الإضافة السريعة'
+                  : 'Fermer'
+                : isAr
+                ? 'إضافة مهمة سريعة'
+                : 'Ajout rapide'}
+            </span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+          {modules.map((mod, idx) => {
+            const badge = resolveBadge(mod);
+            const summary = summaryMap.get(mod.id);
+            const docCount = materialsCountByModule.get(mod.id) ?? 0;
+            const pendingCount = pendingCountByModule.get(mod.id) ?? 0;
+            const scorePct = summary?.scorePct ?? 0;
+            const untestedCount = summary?.untestedMaterials.length ?? 0;
+            const testedCount = Math.max(0, docCount - untestedCount);
+            const dueCardsCount = summary?.dueCardsCount ?? 0;
+            const isSelected = selectedSubjectId === mod.id;
+
+            const barColor =
+              scorePct >= 75
                 ? 'bg-emerald-500'
-                : isMidReady
+                : scorePct >= 40
                 ? 'bg-amber-500'
                 : 'bg-blue-600';
 
-              return (
-                <article
-                  key={summary.moduleId}
-                  className="rounded-2xl border border-slate-200/90 bg-slate-50/75 p-4 flex flex-col justify-between gap-3"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 ltr-academic text-left" dir="ltr">
-                        <span className="font-mono text-[11px] font-bold text-blue-600">
+            return (
+              <motion.button
+                key={mod.id}
+                type="button"
+                data-testid={`planner-subject-card-${mod.id}`}
+                onClick={() => handleToggleSubjectCard(mod.id)}
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.32,
+                  delay: Math.min(idx * 0.04, 0.28),
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                whileHover={{ y: -4 }}
+                whileTap={{ scale: 0.985 }}
+                className={`course-card group text-left rounded-2xl border p-5 sm:p-6 flex flex-col justify-between gap-4 cursor-pointer ltr-academic transition-all ${
+                  isSelected
+                    ? 'border-blue-500 ring-2 ring-blue-500/20 shadow-lg bg-white'
+                    : 'border-slate-200/90'
+                }`}
+                dir="ltr"
+              >
+                <div className="space-y-3.5 w-full">
+                  {/* Top Row: Subject Logo + Code + Credits/Docs + Readiness Ring */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`w-10 h-10 rounded-xl bg-gradient-to-br ${badge.gradient} text-white font-mono text-xs font-bold flex items-center justify-center shadow-xs overflow-hidden shrink-0`}
+                      >
+                        {badge.iconType === 'image' ? (
+                          <img
+                            src={badge.iconValue}
+                            alt={badge.shortName}
+                            className="w-full h-full object-cover p-1 bg-white"
+                          />
+                        ) : (
+                          badge.iconValue
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <span className="inline-block font-mono text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">
                           {mod.code}
                         </span>
-                        <h3 className="text-sm font-bold text-slate-900 truncate">
-                          {mod.titleFr}
-                        </h3>
+                        <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-0.5">
+                          {mod.credits} crédits · {docCount} doc{docCount !== 1 ? 's' : ''}
+                        </p>
                       </div>
-                      <span
-                        className={`shrink-0 font-mono text-xs font-extrabold px-2 py-0.5 rounded-lg tabular-nums ${
-                          isHighReady
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : isMidReady
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-slate-200 text-slate-800'
-                        }`}
-                        dir="ltr"
-                      >
-                        {summary.scorePct}%
+                    </div>
+
+                    <MiniReadinessRing pct={scorePct} size={46} />
+                  </div>
+
+                  {/* Subject Title */}
+                  <h3 className="text-[17px] font-bold text-slate-900 leading-snug group-hover:text-blue-600 transition-colors">
+                    {mod.titleFr}
+                  </h3>
+
+                  {/* Animated Readiness Progress Bar */}
+                  <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <motion.div
+                      className={`h-full rounded-full ${barColor}`}
+                      initial={{ width: 0 }}
+                      animate={{ width: `${scorePct}%` }}
+                      transition={{ duration: 0.6, delay: Math.min(idx * 0.04, 0.25), ease: [0.22, 1, 0.36, 1] }}
+                    />
+                  </div>
+
+                  {/* Compact Unboxed Status Summary */}
+                  <div
+                    dir={isAr ? 'rtl' : 'ltr'}
+                    className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] font-medium text-slate-600 tabular-nums"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <FileText className="w-3.5 h-3.5 text-slate-400" />
+                      <span>
+                        {isAr
+                          ? `${testedCount}/${docCount} مختبرة`
+                          : `${testedCount}/${docCount} testés`}
                       </span>
-                    </div>
-
-                    <div className="h-2 bg-slate-200/80 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${barColor}`}
-                        style={{ width: `${summary.scorePct}%` }}
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-600 tabular-nums">
-                      <span className="inline-flex items-center gap-1">
-                        <FileText className="w-3.5 h-3.5 text-slate-400" />
-                        <span>
-                          {summary.untestedMaterials.length} {dict.readinessUntestedLabel}
+                    </span>
+                    <span className="text-slate-300" aria-hidden="true">
+                      ·
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 ${
+                        pendingCount > 0 ? 'text-blue-700 font-semibold' : ''
+                      }`}
+                    >
+                      <Calendar className="w-3.5 h-3.5 text-blue-500/80" />
+                      <span>
+                        {isAr
+                          ? `${pendingCount} ${pendingCount === 1 ? 'مهمة' : 'مهام'}`
+                          : `${pendingCount} tâche${pendingCount !== 1 ? 's' : ''}`}
+                      </span>
+                    </span>
+                    {dueCardsCount > 0 && (
+                      <>
+                        <span className="text-slate-300" aria-hidden="true">
+                          ·
                         </span>
-                      </span>
-                      <span className="text-slate-300" aria-hidden="true">
-                        ·
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Layers className="w-3.5 h-3.5 text-slate-400" />
-                        <span>
-                          {summary.dueCardsCount} {dict.readinessDueCardsLabel}
-                        </span>
-                      </span>
-                    </div>
-
-                    {summary.weakTopics.length > 0 && (
-                      <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200/80 rounded-xl px-2.5 py-1.5 flex items-start gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <span className="line-clamp-2">
-                          {dict.readinessWeakTopicsLabel}{' '}
-                          <span className="font-semibold ltr-academic" dir="ltr">
-                            {summary.weakTopics.map((w) => w.topic).join(' · ')}
+                        <span className="inline-flex items-center gap-1 text-indigo-700">
+                          <Layers className="w-3.5 h-3.5 text-indigo-500" />
+                          <span>
+                            {isAr ? `${dueCardsCount} بطاقات` : `${dueCardsCount} cartes`}
                           </span>
                         </span>
-                      </div>
+                      </>
                     )}
                   </div>
 
-                  {onOpenSubjectTool && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/70">
-                      <button
-                        type="button"
-                        onClick={() => onOpenSubjectTool(mod.id, 'testme')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-blue-600 hover:bg-blue-700 text-white transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        <Target className="w-3 h-3" />
-                        <span>{dict.readinessPracticeTdBtn}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenSubjectTool(mod.id, 'flashcards')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        <Layers className="w-3 h-3 text-indigo-600" />
-                        <span>{dict.readinessReviewCardsBtn}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenSubjectTool(mod.id, 'cheatsheet')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        <FileText className="w-3 h-3 text-emerald-600" />
-                        <span>PDF</span>
-                      </button>
+                  {/* Weak Topics Highlight (only if any) */}
+                  {summary && summary.weakTopics.length > 0 && (
+                    <div
+                      dir={isAr ? 'rtl' : 'ltr'}
+                      className="text-[11px] text-rose-700 bg-rose-50/90 border border-rose-200/70 rounded-xl px-2.5 py-1.5 flex items-start gap-1.5"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span className="line-clamp-1">
+                        {dict.readinessWeakTopicsLabel}{' '}
+                        <span className="font-semibold ltr-academic" dir="ltr">
+                          {summary.weakTopics.map((w) => w.topic).join(' · ')}
+                        </span>
+                      </span>
                     </div>
                   )}
-                </article>
-              );
-            })}
-          </div>
-        </section>
-      )}
+                </div>
 
-      {/* Add Revision Task Form (Supports General Task, Specific File, Specific TD, or Flashcards + Scheduled Notifications) */}
-      <section className="bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card space-y-4">
-        <h2 className="text-sm sm:text-base font-bold text-slate-900">
-          {dict.plannerAddTaskTitle}
-        </h2>
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-          {/* Target Type Selector */}
-          <div className="sm:col-span-2 lg:col-span-12 space-y-1.5">
-            <label className="block text-xs font-bold text-slate-600">
-              {dict.plannerTargetTypeLabel}
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              {(
-                [
-                  { key: 'general', label: dict.plannerTargetGeneral, icon: CheckCircle2 },
-                  { key: 'material', label: dict.plannerTargetMaterial, icon: FileText },
-                  { key: 'td', label: dict.plannerTargetTd, icon: BookOpen },
-                  { key: 'flashcards', label: dict.plannerTargetFlashcards, icon: Layers },
-                ] as const
-              ).map(({ key, label, icon: Icon }) => (
-                <button
-                  key={key}
-                  type="button"
-                  data-testid={`task-target-type-${key}`}
-                  onClick={() => handleSelectTargetType(key)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                    targetType === key
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                  }`}
+                {/* Card Footer matching home page card footer */}
+                <div
+                  dir={isAr ? 'rtl' : 'ltr'}
+                  className="w-full pt-3 border-t border-slate-100 flex items-center justify-between text-[13px] font-bold"
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+                  <span className={isSelected ? 'text-blue-700' : 'text-blue-600'}>
+                    {isSelected
+                      ? isAr
+                        ? 'إخفاء لوحة المادة'
+                        : 'Masquer le détail'
+                      : isAr
+                      ? 'الاستعداد وجدولة المهام'
+                      : 'Préparation & planning'}
+                  </span>
+                  {isSelected ? (
+                    <ChevronDown className="w-4 h-4 text-blue-700 rotate-180 transition-transform" />
+                  ) : (
+                    <ArrowRight className="w-4 h-4 text-blue-600 transition-transform rtl:rotate-180 group-hover:translate-x-1 rtl:group-hover:-translate-x-1" />
+                  )}
+                </div>
+              </motion.button>
+            );
+          })}
+        </div>
+      </section>
 
-          <div className="lg:col-span-4">
-            <select
-              value={moduleId}
-              onChange={(e) => setModuleId(e.target.value)}
-              aria-label={dict.uploadModuleLabel}
-              className="w-full px-3 py-2.5 text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 ltr-academic"
+      {/* EXPANDABLE PER-SUBJECT READINESS + FILE & EXERCISE SCHEDULER PANEL */}
+      <div ref={subjectPanelRef} className="scroll-mt-24">
+        <AnimatePresence mode="wait">
+          {selectedSubject && (
+            <motion.div
+              key={selectedSubject.id}
+              initial={{ opacity: 0, y: 18, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12, scale: 0.99 }}
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             >
-              {modules.map((mod) => (
-                <option key={mod.id} value={mod.id}>
-                  {mod.titleFr}
-                </option>
-              ))}
-            </select>
-          </div>
+              <SubjectPlannerPanel
+                module={selectedSubject}
+                badge={resolveBadge(selectedSubject)}
+                summary={summaryMap.get(selectedSubject.id)}
+                materials={materials}
+                tasks={tasks}
+                uiLang={uiLang}
+                dict={dict}
+                notificationPermission={notificationPermission}
+                onRequestNotificationPermission={onRequestNotificationPermission}
+                onAddTask={onAddTask}
+                onToggleTask={onToggleTask}
+                onDeleteTask={onDeleteTask}
+                onOpenTaskTarget={onOpenTaskTarget}
+                onOpenSubjectTool={onOpenSubjectTool}
+                onClose={() => setSelectedSubjectId(null)}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
-          {(targetType === 'material' || targetType === 'td') && (
-            <div className="lg:col-span-4">
-              {moduleMaterials.length > 0 ? (
+      {/* Collapsible Quick Add Task Form */}
+      <AnimatePresence initial={false}>
+        {quickAddOpen && (
+          <motion.section
+            key="quick-add-form"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.22 }}
+            className="bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-ai-card space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                {dict.plannerAddTaskTitle}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setQuickAddOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                aria-label={isAr ? 'إغلاق' : 'Fermer'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSubmit}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3"
+            >
+              <div className="sm:col-span-2 lg:col-span-12 space-y-1.5">
+                <label className="block text-xs font-bold text-slate-600">
+                  {dict.plannerTargetTypeLabel}
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(
+                    [
+                      { key: 'general', label: dict.plannerTargetGeneral, icon: CheckCircle2 },
+                      { key: 'material', label: dict.plannerTargetMaterial, icon: FileText },
+                      { key: 'td', label: dict.plannerTargetTd, icon: BookOpen },
+                      { key: 'flashcards', label: dict.plannerTargetFlashcards, icon: Layers },
+                    ] as const
+                  ).map(({ key, label, icon: Icon }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      data-testid={`task-target-type-${key}`}
+                      onClick={() => handleSelectTargetType(key)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                        targetType === key
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="lg:col-span-4">
                 <select
-                  value={targetMaterialId}
-                  onChange={(e) => setTargetMaterialId(e.target.value)}
-                  aria-label={dict.plannerTargetFileLabel}
-                  data-testid="task-target-file-select"
-                  className="w-full px-3 py-2.5 text-sm bg-blue-50/50 focus:bg-white border border-blue-200 rounded-xl focus:outline-none focus:border-blue-500 ltr-academic"
+                  value={moduleId}
+                  onChange={(e) => setModuleId(e.target.value)}
+                  aria-label={dict.uploadModuleLabel}
+                  className="w-full px-3 py-2.5 text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 ltr-academic"
                 >
-                  {moduleMaterials.map((mat) => (
-                    <option key={mat.id} value={mat.id}>
-                      {mat.title}
+                  {modules.map((mod) => (
+                    <option key={mod.id} value={mod.id}>
+                      {mod.titleFr}
                     </option>
                   ))}
                 </select>
-              ) : (
-                <div className="w-full px-3 py-2.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl">
-                  {dict.plannerTargetNoFiles}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div
-            className={
-              targetType === 'material' || targetType === 'td'
-                ? 'sm:col-span-2 lg:col-span-4'
-                : 'sm:col-span-2 lg:col-span-8'
-            }
-          >
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={dict.plannerTaskTitlePlaceholder}
-              aria-label={dict.plannerAddTaskTitle}
-              required={targetType === 'general'}
-              className="w-full px-3.5 py-2.5 text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500"
-            />
-          </div>
-
-          <div className="lg:col-span-3">
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              aria-label={dict.plannerTaskDateLabel}
-              className="w-full px-3 py-2.5 text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 font-mono"
-            />
-          </div>
-
-          <div className="lg:col-span-3">
-            <input
-              type="time"
-              value={dueTime}
-              onChange={(e) => setDueTime(e.target.value)}
-              aria-label={dict.plannerTaskTimeLabel}
-              className="w-full px-3 py-2.5 text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 font-mono"
-            />
-          </div>
-
-          <div className="lg:col-span-6 flex items-center gap-2">
-            <select
-              value={durationMinutes}
-              onChange={(e) => setDurationMinutes(Number(e.target.value))}
-              aria-label={dict.plannerDurationLabel}
-              className="w-full px-3 py-2.5 text-xs sm:text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 font-mono"
-            >
-              <option value={20}>20 min</option>
-              <option value={25}>25 min</option>
-              <option value={30}>30 min</option>
-              <option value={45}>45 min</option>
-              <option value={60}>60 min</option>
-              <option value={90}>90 min</option>
-            </select>
-            <select
-              value={priority}
-              onChange={(e) => setPriority(e.target.value as StudyTaskPriority)}
-              aria-label={dict.plannerTaskPriorityLabel}
-              className="w-full px-2.5 py-2.5 text-xs sm:text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500"
-            >
-              <option value="high">{dict.plannerPriorityHigh}</option>
-              <option value="medium">{dict.plannerPriorityMedium}</option>
-              <option value="normal">{dict.plannerPriorityNormal}</option>
-            </select>
-          </div>
-
-          <div className="sm:col-span-2 lg:col-span-12 flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(['revision', 'cours', 'td', 'devoir', 'examen'] as StudyTaskKind[]).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setKind(k)}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                      kind === k
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {getKindLabel(k)}
-                  </button>
-                ))}
               </div>
 
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+              {(targetType === 'material' || targetType === 'td') && (
+                <div className="lg:col-span-4">
+                  {moduleMaterials.length > 0 ? (
+                    <select
+                      value={targetMaterialId}
+                      onChange={(e) => setTargetMaterialId(e.target.value)}
+                      aria-label={dict.plannerTargetFileLabel}
+                      data-testid="task-target-file-select"
+                      className="w-full px-3 py-2.5 text-sm bg-blue-50/50 focus:bg-white border border-blue-200 rounded-xl focus:outline-none focus:border-blue-500 ltr-academic"
+                    >
+                      {moduleMaterials.map((mat) => (
+                        <option key={mat.id} value={mat.id}>
+                          {mat.title}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="w-full px-3 py-2.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl">
+                      {dict.plannerTargetNoFiles}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div
+                className={
+                  targetType === 'material' || targetType === 'td'
+                    ? 'sm:col-span-2 lg:col-span-4'
+                    : 'sm:col-span-2 lg:col-span-8'
+                }
+              >
                 <input
-                  type="checkbox"
-                  checked={notifyOnDevice}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setNotifyOnDevice(checked);
-                    if (checked && notificationPermission === 'default') {
-                      onRequestNotificationPermission();
-                    }
-                  }}
-                  className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={dict.plannerTaskTitlePlaceholder}
+                  aria-label={dict.plannerAddTaskTitle}
+                  required={targetType === 'general'}
+                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500"
                 />
-                <span>{dict.plannerNotifyToggleLabel}</span>
-              </label>
-            </div>
+              </div>
 
-            <button
-              type="submit"
-              data-testid="planner-add-task-submit"
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-sm cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{dict.plannerAddBtn}</span>
-            </button>
+              <div className="lg:col-span-3">
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  aria-label={dict.plannerTaskDateLabel}
+                  className="w-full px-3 py-2.5 text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 font-mono"
+                />
+              </div>
+
+              <div className="lg:col-span-3">
+                <input
+                  type="time"
+                  value={dueTime}
+                  onChange={(e) => setDueTime(e.target.value)}
+                  aria-label={dict.plannerTaskTimeLabel}
+                  className="w-full px-3 py-2.5 text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 font-mono"
+                />
+              </div>
+
+              <div className="lg:col-span-6 flex items-center gap-2">
+                <select
+                  value={durationMinutes}
+                  onChange={(e) => setDurationMinutes(Number(e.target.value))}
+                  aria-label={dict.plannerDurationLabel}
+                  className="w-full px-3 py-2.5 text-xs sm:text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 font-mono"
+                >
+                  <option value={20}>20 min</option>
+                  <option value={25}>25 min</option>
+                  <option value={30}>30 min</option>
+                  <option value={45}>45 min</option>
+                  <option value={60}>60 min</option>
+                  <option value={90}>90 min</option>
+                </select>
+                <select
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value as StudyTaskPriority)}
+                  aria-label={dict.plannerTaskPriorityLabel}
+                  className="w-full px-2.5 py-2.5 text-xs sm:text-sm bg-slate-50 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500"
+                >
+                  <option value="high">{dict.plannerPriorityHigh}</option>
+                  <option value="medium">{dict.plannerPriorityMedium}</option>
+                  <option value="normal">{dict.plannerPriorityNormal}</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-2 lg:col-span-12 flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(['revision', 'cours', 'td', 'devoir', 'examen'] as StudyTaskKind[]).map(
+                      (k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setKind(k)}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            kind === k
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {getKindLabel(k)}
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={notifyOnDevice}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setNotifyOnDevice(checked);
+                        if (checked && notificationPermission === 'default') {
+                          onRequestNotificationPermission();
+                        }
+                      }}
+                      className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>{dict.plannerNotifyToggleLabel}</span>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  data-testid="planner-add-task-submit"
+                  className="btn-premium inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-sm cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{dict.plannerAddBtn}</span>
+                </button>
+              </div>
+            </form>
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      {/* Master Schedule Timeline (All Subjects) */}
+      <section className="space-y-4 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-5 h-5 text-blue-600 shrink-0" />
+            <h2 className="text-lg font-extrabold text-slate-900">
+              {isAr ? 'الجدول الزمني الشامل' : 'Planning global'}
+            </h2>
+            <span className="text-xs font-mono font-bold text-slate-500 tabular-nums" dir="ltr">
+              ({visibleTasks.length})
+            </span>
           </div>
-        </form>
-      </section>
 
-      {/* Filter Tabs + Tasks Schedule List */}
-      <section className="space-y-4">
-        <div className="inline-flex items-center bg-white/90 p-1 rounded-xl border border-slate-200/80 gap-1 overflow-x-auto">
-          {(
-            [
-              ['all', dict.plannerFilterAll],
-              ['today', dict.plannerFilterToday],
-              ['pending', dict.plannerFilterPending],
-              ['completed', dict.plannerFilterCompleted],
-            ] as Array<[TaskFilter, string]>
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setFilter(key)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                filter === key
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Subject Filter */}
+            <select
+              value={scheduleSubjectFilter}
+              onChange={(e) => setScheduleSubjectFilter(e.target.value)}
+              aria-label={isAr ? 'تصفية حسب المادة' : 'Filtrer par matière'}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
             >
-              {label}
-            </button>
-          ))}
+              <option value="all">{isAr ? 'كل المواد' : 'Toutes les matières'}</option>
+              {modules.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.titleFr}
+                </option>
+              ))}
+            </select>
+
+            {/* Segmented Status Filter with animated layoutId pill */}
+            <div className="inline-flex items-center bg-white/95 p-1 rounded-xl border border-slate-200/90 gap-1 overflow-x-auto">
+              {(
+                [
+                  ['all', dict.plannerFilterAll],
+                  ['today', dict.plannerFilterToday],
+                  ['pending', dict.plannerFilterPending],
+                  ['completed', dict.plannerFilterCompleted],
+                ] as Array<[TaskFilter, string]>
+              ).map(([key, label]) => {
+                const active = filter === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setFilter(key)}
+                    className={`relative px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      active ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="plannerFilterPill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 bg-blue-600 rounded-lg shadow-xs"
+                      />
+                    )}
+                    <span className="relative z-10">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {visibleTasks.length === 0 ? (
-          <div className="bg-white/90 rounded-3xl border border-slate-200/80 p-10 text-center space-y-2 shadow-ai-card">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="bg-white/95 rounded-3xl border border-slate-200/80 p-10 text-center space-y-2 shadow-ai-card"
+          >
             <Calendar className="w-8 h-8 text-slate-400 mx-auto" />
             <h3 className="text-base font-bold text-slate-900">{dict.plannerEmptyTitle}</h3>
-            <p className="text-sm text-slate-500">{dict.plannerEmptyDesc}</p>
-          </div>
+            <p className="text-sm text-slate-500">
+              {isAr
+                ? 'اضغط على أي مادة بالأعلى لإضافة جلسة مراجعة مرتبطة بملف وتمارين محددة.'
+                : 'Cliquez sur une matière ci-dessus pour planifier un fichier ou des exercices précis.'}
+            </p>
+          </motion.div>
         ) : (
           <div className="space-y-5">
             {scheduleDays.map((dayGroup) => (
@@ -966,126 +1350,208 @@ export const StudyPlannerView: React.FC<StudyPlannerViewProps> = ({
                 <div className="flex items-center justify-between px-1">
                   <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800">
                     <Calendar className="w-4 h-4 text-blue-600" />
-                    <span className="font-mono" dir="ltr">
-                      {dayGroup.dateIso}
-                    </span>
+                    <span>{formatTaskDateHuman(dayGroup.dateIso, uiLang)}</span>
+                    {formatTaskDateHuman(dayGroup.dateIso, uiLang) !== dayGroup.dateIso && (
+                      <span className="font-mono text-xs text-slate-400 font-medium" dir="ltr">
+                        ({dayGroup.dateIso})
+                      </span>
+                    )}
                     {dayGroup.dateIso === todayIso && (
                       <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-600 text-white">
                         {dict.plannerTodayBadge}
                       </span>
                     )}
                   </div>
-                  <span className="text-xs font-mono text-slate-500" dir="ltr">
+                  <span className="text-xs font-mono text-slate-500 tabular-nums" dir="ltr">
                     {dayGroup.tasks.length}
                   </span>
                 </div>
 
                 <div className="space-y-2.5">
-                  {dayGroup.tasks.map((task) => {
-                    const prio = getPriorityBadge(task.priority);
-                    const modTitle = moduleTitleMap.get(task.moduleId) ?? task.moduleId;
-                    const formattedTime = sanitizeScheduleTime(task.dueTime);
-                    const targetBadgeLabel = getTargetBadgeLabel(task);
-                    const hasLinkedAction = Boolean(
-                      onOpenTaskTarget &&
-                        (task.targetMaterialId || task.targetType === 'flashcards' || task.targetType === 'td')
-                    );
+                  <AnimatePresence initial={false}>
+                    {dayGroup.tasks.map((task) => {
+                      const prio = getPriorityBadge(task.priority);
+                      const mod = moduleMap.get(task.moduleId);
+                      const badge = mod
+                        ? resolveBadge(mod)
+                        : {
+                            iconType: 'text' as const,
+                            iconValue: task.moduleId.slice(0, 2).toUpperCase(),
+                            gradient: 'from-slate-500 to-slate-700',
+                            shortName: task.moduleId,
+                          };
+                      const modTitle = mod?.titleFr ?? task.moduleId;
+                      const formattedTime = sanitizeScheduleTime(task.dueTime);
+                      const targetBadgeLabel = getTargetBadgeLabel(task);
+                      const hasLinkedAction = Boolean(
+                        onOpenTaskTarget &&
+                          (task.targetMaterialId ||
+                            task.targetType === 'flashcards' ||
+                            task.targetType === 'td')
+                      );
 
-                    return (
-                      <div
-                        key={task.id}
-                        className={`bg-white/95 rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all shadow-2xs ${
-                          task.completed ? 'border-slate-200/70 opacity-75' : 'border-slate-200/90'
-                        }`}
-                      >
-                        <div className="flex items-start gap-3 flex-1 min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => onToggleTask(task.id)}
-                            aria-label={task.title}
-                            className="mt-0.5 text-blue-600 hover:text-blue-700 shrink-0 cursor-pointer"
-                          >
-                            {task.completed ? (
-                              <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                            ) : (
-                              <Circle className="w-5 h-5 text-slate-400" />
-                            )}
-                          </button>
-
-                          <div
-                            className="shrink-0 min-w-[78px] px-2.5 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200/80 text-center"
-                            dir="ltr"
-                          >
-                            <div className="inline-flex items-center justify-center gap-1 text-xs font-mono font-bold text-slate-800">
-                              <Clock className="w-3 h-3 text-blue-600" />
-                              <span>{formattedTime ?? '--:--'}</span>
-                            </div>
-                            {task.durationMinutes ? (
-                              <div className="text-[10px] font-mono text-slate-500">
-                                {task.durationMinutes} min
-                              </div>
-                            ) : !formattedTime ? (
-                              <div className="text-[10px] text-slate-500">{dict.plannerFlexibleTime}</div>
-                            ) : null}
-                          </div>
-
-                          <div className="min-w-0 space-y-1.5 flex-1">
-                            <p
-                              className={`text-sm sm:text-base font-bold ${
-                                task.completed ? 'line-through text-slate-400' : 'text-slate-900'
-                              }`}
-                            >
-                              {task.title}
-                            </p>
-                            <div className="flex flex-wrap items-center gap-2 text-xs">
-                              <span className="ltr-academic font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md">
-                                {modTitle}
-                              </span>
-                              <span className="font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
-                                {getKindLabel(task.kind)}
-                              </span>
-                              {targetBadgeLabel && (
-                                <span className="inline-flex items-center gap-1 font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/70 px-2 py-0.5 rounded-md">
-                                  <FileText className="w-3 h-3" />
-                                  <span className="truncate max-w-[200px]">{targetBadgeLabel}</span>
-                                </span>
-                              )}
-                              {formattedTime && task.notifyOnDevice !== false && (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-                                  <Bell className="w-3 h-3" />
-                                </span>
-                              )}
-                              <span className={`font-semibold border px-2 py-0.5 rounded-md ${prio.cls}`}>
-                                {prio.label}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                          {hasLinkedAction && (
+                      return (
+                        <motion.div
+                          key={task.id}
+                          layout
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, x: isAr ? 24 : -24, transition: { duration: 0.18 } }}
+                          className={`bg-white/95 rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 transition-shadow shadow-2xs hover:shadow-md ${
+                            task.completed
+                              ? 'border-slate-200/70 opacity-70'
+                              : 'border-slate-200/90'
+                          }`}
+                        >
+                          <div className="flex items-start gap-3 flex-1 min-w-0">
                             <button
                               type="button"
-                              onClick={() => onOpenTaskTarget?.(task)}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors cursor-pointer whitespace-nowrap"
+                              onClick={() => onToggleTask(task.id)}
+                              aria-label={task.title}
+                              className="mt-0.5 text-blue-600 hover:text-blue-700 shrink-0 cursor-pointer"
                             >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              <span>{dict.plannerOpenLinkedTargetBtn}</span>
+                              {task.completed ? (
+                                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                              ) : (
+                                <Circle className="w-5 h-5 text-slate-400 hover:text-blue-500 transition-colors" />
+                              )}
                             </button>
-                          )}
 
-                          <button
-                            type="button"
-                            onClick={() => onDeleteTask(task.id)}
-                            aria-label={`${dict.deleteFile}: ${task.title}`}
-                            className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                            {/* Time & Duration block */}
+                            <div
+                              className="shrink-0 min-w-[78px] px-2.5 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200/80 text-center"
+                              dir="ltr"
+                            >
+                              <div className="inline-flex items-center justify-center gap-1 text-xs font-mono font-bold text-slate-800 tabular-nums">
+                                <Clock className="w-3 h-3 text-blue-600" />
+                                <span>{formattedTime ?? '--:--'}</span>
+                              </div>
+                              {task.durationMinutes ? (
+                                <div className="text-[10px] font-mono text-slate-500 tabular-nums">
+                                  {task.durationMinutes} min
+                                </div>
+                              ) : !formattedTime ? (
+                                <div className="text-[10px] text-slate-500">
+                                  {dict.plannerFlexibleTime}
+                                </div>
+                              ) : null}
+                            </div>
+
+                            {/* Real Subject Logo Mini Badge */}
+                            <div
+                              className={`hidden sm:flex w-9 h-9 rounded-xl bg-gradient-to-br ${badge.gradient} text-white font-mono text-[11px] font-bold items-center justify-center shadow-2xs overflow-hidden shrink-0`}
+                              title={modTitle}
+                            >
+                              {badge.iconType === 'image' ? (
+                                <img
+                                  src={badge.iconValue}
+                                  alt={badge.shortName}
+                                  className="w-full h-full object-cover p-1 bg-white"
+                                />
+                              ) : (
+                                badge.iconValue
+                              )}
+                            </div>
+
+                            <div className="min-w-0 space-y-1.5 flex-1">
+                              <p
+                                className={`text-sm sm:text-base font-bold leading-snug ${
+                                  task.completed
+                                    ? 'line-through text-slate-400'
+                                    : 'text-slate-900'
+                                }`}
+                              >
+                                {task.title}
+                              </p>
+
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                                <span className="ltr-academic font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">
+                                  {modTitle}
+                                </span>
+
+                                <span
+                                  className={`font-semibold border px-2 py-0.5 rounded-md ${getKindColor(
+                                    task.kind
+                                  )}`}
+                                >
+                                  {getKindLabel(task.kind)}
+                                </span>
+
+                                {targetBadgeLabel && (
+                                  <span className="inline-flex items-center gap-1 font-semibold text-slate-700 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-md">
+                                    <FileText className="w-3 h-3 text-slate-500 shrink-0" />
+                                    <span className="truncate max-w-[190px] ltr-academic" dir="ltr">
+                                      {targetBadgeLabel}
+                                    </span>
+                                  </span>
+                                )}
+
+                                {/* Exercise Scope Chips */}
+                                {task.exerciseScope === 'selected' &&
+                                task.selectedExercises &&
+                                task.selectedExercises.length > 0 ? (
+                                  <span
+                                    className="inline-flex flex-wrap items-center gap-1"
+                                    dir="ltr"
+                                  >
+                                    {task.selectedExercises.map((ex) => (
+                                      <span
+                                        key={ex}
+                                        className="font-mono text-[10.5px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 rounded-md"
+                                      >
+                                        {ex}
+                                      </span>
+                                    ))}
+                                  </span>
+                                ) : task.targetMaterialId && task.exerciseScope === 'full' ? (
+                                  <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-md">
+                                    {isAr ? 'الملف كاملاً' : 'Fichier complet'}
+                                  </span>
+                                ) : null}
+
+                                {formattedTime && task.notifyOnDevice !== false && (
+                                  <span
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md"
+                                    title={dict.plannerNotifyToggleLabel}
+                                  >
+                                    <Bell className="w-3 h-3" />
+                                  </span>
+                                )}
+
+                                <span
+                                  className={`font-semibold border px-2 py-0.5 rounded-md ${prio.cls}`}
+                                >
+                                  {prio.label}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                            {hasLinkedAction && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenTaskTarget?.(task)}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>{dict.plannerOpenLinkedTargetBtn}</span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => onDeleteTask(task.id)}
+                              aria-label={`${dict.deleteFile}: ${task.title}`}
+                              className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
                 </div>
               </div>
             ))}

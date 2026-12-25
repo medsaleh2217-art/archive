@@ -20,6 +20,7 @@ import {
   getDocs,
   getFirestore,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -28,6 +29,8 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type {
+  AccessRequestRecord,
+  AccessRequestStatus,
   AuthUserSummary,
   CohortMaterial,
   MaterialStatus,
@@ -215,6 +218,155 @@ export async function syncUserProfile(user: User, preferredLang: UiLang): Promis
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+function mapDocToAccessRequest(id: string, data: Record<string, unknown>): AccessRequestRecord {
+  const toMs = (val: unknown, fallback = Date.now()) =>
+    typeof (val as { toMillis?: () => number } | undefined)?.toMillis === 'function'
+      ? (val as { toMillis: () => number }).toMillis()
+      : fallback;
+
+  return {
+    uid: String(data.uid ?? id),
+    email: String(data.email ?? ''),
+    displayName: String(data.displayName ?? 'Student'),
+    ...(typeof data.photoURL === 'string' && data.photoURL.startsWith('https://')
+      ? { photoURL: data.photoURL }
+      : {}),
+    status:
+      data.status === 'approved' || data.status === 'rejected' ? data.status : 'pending',
+    requestedAtMs: toMs(data.requestedAt),
+    updatedAtMs: toMs(data.updatedAt),
+    ...(typeof data.reviewedBy === 'string' ? { reviewedBy: data.reviewedBy } : {}),
+    ...(data.reviewedAt ? { reviewedAtMs: toMs(data.reviewedAt) } : {}),
+  };
+}
+
+/**
+ * Ensures a non-admin signed-in user has an access request document strictly in 'pending' status.
+ * If a document already exists (pending, approved, or rejected), returns it unchanged.
+ */
+export async function ensureAccessRequest(user: User): Promise<AccessRequestRecord> {
+  const path = `accessRequests/${user.uid}`;
+  const ref = doc(db, 'accessRequests', user.uid);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      return mapDocToAccessRequest(snap.id, snap.data());
+    }
+
+    const cleanEmail = (user.email || '').trim().slice(0, 160);
+    const cleanName = (
+      user.displayName ||
+      cleanEmail.split('@')[0] ||
+      'Student'
+    )
+      .trim()
+      .slice(0, 100);
+
+    const payload: Record<string, unknown> = {
+      uid: user.uid,
+      email: cleanEmail,
+      displayName: cleanName,
+      status: 'pending',
+      requestedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (user.photoURL && user.photoURL.startsWith('https://')) {
+      payload.photoURL = user.photoURL.slice(0, 500);
+    }
+
+    await setDoc(ref, payload);
+    const now = Date.now();
+    return {
+      uid: user.uid,
+      email: cleanEmail,
+      displayName: cleanName,
+      ...(typeof payload.photoURL === 'string' ? { photoURL: payload.photoURL } : {}),
+      status: 'pending',
+      requestedAtMs: now,
+      updatedAtMs: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeMyAccessRequest(
+  uid: string,
+  onChange: (record: AccessRequestRecord | null) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = `accessRequests/${uid}`;
+  const ref = doc(db, 'accessRequests', uid);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onChange(null);
+        return;
+      }
+      onChange(mapDocToAccessRequest(snap.id, snap.data()));
+    },
+    (error) => {
+      console.error('Access request subscription error:', path, error);
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeAllAccessRequests(
+  onChange: (records: AccessRequestRecord[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = 'accessRequests';
+  const q = query(collection(db, path), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapDocToAccessRequest(d.id, d.data()))
+        .sort((a, b) => {
+          const order = { pending: 0, approved: 1, rejected: 2 };
+          if (order[a.status] !== order[b.status]) return order[a.status] - order[b.status];
+          return b.requestedAtMs - a.requestedAtMs;
+        });
+      onChange(list);
+    },
+    (error) => {
+      console.error('Admin access requests subscription error:', path, error);
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function updateAccessRequestStatus(
+  targetUid: string,
+  nextStatus: AccessRequestStatus,
+  adminUser: User
+): Promise<void> {
+  const safeUid = sanitizeSafeId(targetUid);
+  const path = `accessRequests/${safeUid}`;
+  try {
+    await updateDoc(doc(db, 'accessRequests', safeUid), {
+      status: nextStatus,
+      reviewedBy: (adminUser.email || ADMIN_EMAIL).slice(0, 160),
+      reviewedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteAccessRequest(targetUid: string): Promise<void> {
+  const safeUid = sanitizeSafeId(targetUid);
+  const path = `accessRequests/${safeUid}`;
+  try {
+    await deleteDoc(doc(db, 'accessRequests', safeUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

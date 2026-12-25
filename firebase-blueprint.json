@@ -272,6 +272,55 @@
         }
       },
       "required": ["moduleId", "ownerId", "masteredCardIds", "solvedChallengeIds", "updatedAt"]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Private membership access request submitted by non-admin accounts awaiting admin approval.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^https://.*$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "status", "requestedAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -282,6 +331,10 @@
     "/users/{userId}/progress/{moduleId}": {
       "schema": { "$ref": "#/entities/StudyProgress" },
       "description": "Student flashcard and challenge mastery per module."
+    },
+    "/accessRequests/{userId}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Join requests awaiting admin approval before accessing the platform."
     },
     "/materials/{materialId}": {
       "schema": { "$ref": "#/entities/CohortMaterial" },

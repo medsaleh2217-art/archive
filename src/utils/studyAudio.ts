@@ -119,6 +119,51 @@ export async function playTaskReminderChime(): Promise<void> {
   triggerSingleResonantBellStrike(ctx, now + 0.38, 0.26);
 }
 
+/**
+ * Plays a crisp, bright double-pop messaging chime similar to a WhatsApp notification.
+ */
+export async function playWhatsAppStyleChime(): Promise<void> {
+  const ctx = getOrCreateAudioContext();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') {
+    try {
+      await ctx.resume();
+    } catch {
+      return;
+    }
+  }
+
+  const now = ctx.currentTime;
+  const notes = [
+    { freq: 659.25, start: 0, dur: 0.16, peak: 0.22 },
+    { freq: 987.77, start: 0.11, dur: 0.26, peak: 0.26 },
+  ];
+
+  for (const n of notes) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(n.freq, now + n.start);
+
+    gain.gain.setValueAtTime(0.0001, now + n.start);
+    gain.gain.linearRampToValueAtTime(n.peak, now + n.start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + n.start);
+    osc.stop(now + n.start + n.dur + 0.04);
+  }
+
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate([120, 60, 140]);
+    } catch {
+      // Ignore vibrate restrictions
+    }
+  }
+}
+
 export type DeviceNotificationPermissionState = NotificationPermission | 'unsupported';
 
 export function getDeviceNotificationPermission(): DeviceNotificationPermissionState {
@@ -164,13 +209,17 @@ export async function showDeviceNotification(
   }
 
   const icon = options.icon || '/pwa-192x192.png';
-  const payload: NotificationOptions = {
+  const payload = {
     body: options.body,
     icon,
     badge: '/pwa-192x192.png',
     tag: options.tag || `da2i-${Date.now()}`,
-    requireInteraction: true,
-  };
+    renotify: true,
+    silent: false,
+    requireInteraction: false,
+    vibrate: [180, 90, 180],
+    dir: 'auto',
+  } as NotificationOptions;
 
   if ('serviceWorker' in navigator) {
     try {

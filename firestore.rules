@@ -37,6 +37,42 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'medsaleh2217@gmail.com';
     }
 
+    // Private platform gate: only the admin or explicitly approved accounts can access site data
+    function isApprovedMember() {
+      return isAdmin()
+        || (
+          isSignedIn()
+          && exists(/databases/$(database)/documents/accessRequests/$(request.auth.uid))
+          && get(/databases/$(database)/documents/accessRequests/$(request.auth.uid)).data.status == 'approved'
+        );
+    }
+
+    function isValidAccessRequest(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'status', 'requestedAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL',
+          'status', 'reviewedBy', 'reviewedAt',
+          'requestedAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500 && data.photoURL.matches('^https://.*$')))
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 160))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && data.requestedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'cohort', 'preferredLang', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'cohort', 'preferredLang', 'createdAt', 'updatedAt'])
@@ -167,16 +203,45 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    match /users/{userId} {
+    match /accessRequests/{userId} {
+      // Strictly isolated PII: only the requester and admin can read a join request
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      // Non-admin users can only create their own request strictly in 'pending' state (zero self-approval)
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidAccessRequest(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && (!('email' in request.auth.token) || !(request.auth.token.email is string) || incoming().email.lower() == request.auth.token.email.lower())
+        && !('reviewedBy' in incoming())
+        && !('reviewedAt' in incoming())
+        && incoming().requestedAt == request.time
+        && incoming().updatedAt == request.time;
+      // Only admin can approve, reject, or change membership status
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidAccessRequest(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().requestedAt == existing().requestedAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt', 'updatedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && ((isOwner(userId) && isApprovedMember()) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId)
         && isOwner(userId)
+        && isApprovedMember()
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
         && isOwner(userId)
+        && isApprovedMember()
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
@@ -185,22 +250,24 @@ service cloud.firestore {
       allow delete: if false;
 
       match /progress/{moduleId} {
-        allow get: if isValidId(userId) && isValidId(moduleId) && isOwner(userId);
-        allow list: if isValidId(userId) && isOwner(userId);
+        allow get: if isValidId(userId) && isValidId(moduleId) && isOwner(userId) && isApprovedMember();
+        allow list: if isValidId(userId) && isOwner(userId) && isApprovedMember();
         allow create: if isValidId(userId)
           && isValidId(moduleId)
           && isOwner(userId)
+          && isApprovedMember()
           && isValidStudyProgress(incoming(), userId, moduleId)
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId)
           && isValidId(moduleId)
           && isOwner(userId)
+          && isApprovedMember()
           && isValidStudyProgress(incoming(), userId, moduleId)
           && incoming().ownerId == existing().ownerId
           && incoming().moduleId == existing().moduleId
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['masteredCardIds', 'solvedChallengeIds', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(moduleId) && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(moduleId) && isOwner(userId) && isApprovedMember();
       }
     }
 
@@ -216,22 +283,25 @@ service cloud.firestore {
       allow get: if isValidId(materialId)
         && (
           isAdmin()
-          || (resource == null && isSignedIn())
           || (
-            resource != null
+            isApprovedMember()
             && (
-              (existing().visibility == 'cohort' && existing().status == 'approved')
-              || (isSignedIn() && existing().ownerId == request.auth.uid)
+              resource == null
+              || (existing().visibility == 'cohort' && existing().status == 'approved')
+              || existing().ownerId == request.auth.uid
             )
           )
         );
-      allow list: if (
-          (resource.data.visibility == 'cohort' && resource.data.status == 'approved')
-          || isAdmin()
-          || (isSignedIn() && resource.data.ownerId == request.auth.uid)
+      allow list: if isAdmin()
+        || (
+          isApprovedMember()
+          && (
+            (resource.data.visibility == 'cohort' && resource.data.status == 'approved')
+            || resource.data.ownerId == request.auth.uid
+          )
         );
       allow create: if isValidId(materialId)
-        && isSignedIn()
+        && isApprovedMember()
         && isValidCohortMaterial(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
@@ -245,7 +315,7 @@ service cloud.firestore {
           )
         );
       allow update: if isValidId(materialId)
-        && isSignedIn()
+        && isApprovedMember()
         && isValidCohortMaterial(incoming())
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
@@ -279,16 +349,14 @@ service cloud.firestore {
           && (
             isAdmin()
             || (
-              parentMaterialExists(materialId)
+              isApprovedMember()
+              && parentMaterialExists(materialId)
               && (
                 (
                   parentMaterial(materialId).visibility == 'cohort'
                   && parentMaterial(materialId).status == 'approved'
                 )
-                || (
-                  isSignedIn()
-                  && parentMaterial(materialId).ownerId == request.auth.uid
-                )
+                || parentMaterial(materialId).ownerId == request.auth.uid
               )
             )
           );
@@ -296,22 +364,20 @@ service cloud.firestore {
           && (
             isAdmin()
             || (
-              parentMaterialExists(materialId)
+              isApprovedMember()
+              && parentMaterialExists(materialId)
               && (
                 (
                   parentMaterial(materialId).visibility == 'cohort'
                   && parentMaterial(materialId).status == 'approved'
                 )
-                || (
-                  isSignedIn()
-                  && parentMaterial(materialId).ownerId == request.auth.uid
-                )
+                || parentMaterial(materialId).ownerId == request.auth.uid
               )
             )
           );
         allow create: if isValidId(materialId)
           && isValidId(chunkId)
-          && isSignedIn()
+          && isApprovedMember()
           && isValidMaterialChunk(incoming(), materialId)
           && incoming().createdAt == request.time
           && (
@@ -332,10 +398,12 @@ service cloud.firestore {
       allow get: if isValidId(moduleId)
         && (
           isAdmin()
-          || (resource == null && isSignedIn())
-          || (resource != null && existing().isPublic == true)
+          || (
+            isApprovedMember()
+            && (resource == null || existing().isPublic == true)
+          )
         );
-      allow list: if resource.data.isPublic == true || isAdmin();
+      allow list: if isAdmin() || (isApprovedMember() && resource.data.isPublic == true);
       allow create: if isValidId(moduleId)
         && isAdmin()
         && isValidModuleLogo(incoming(), moduleId)

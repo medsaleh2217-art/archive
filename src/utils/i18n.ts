@@ -391,6 +391,8 @@ export interface UiDictionary {
   raOpenStudioFromQuizBtn: string;
   pythonCourseBtn: string;
   pythonCourseSub: string;
+  pythonTd2Btn: string;
+  pythonTd2Sub: string;
   pythonCourseTitle: string;
   pythonCourseSubtitle: string;
   pythonCoursePlay: string;
@@ -793,6 +795,8 @@ const AR_DICT: UiDictionary = {
   raOpenStudioFromQuizBtn: 'تعلّم طريقة الكتابة خطوة بخطوة',
   pythonCourseBtn: 'كورس بايثون التفاعلي',
   pythonCourseSub: 'ميزة خاصة بـ Python لتعلّم جميع الأساسيات بالرسوم المتحركة',
+  pythonTd2Btn: 'حلول TD 2 بالصوت',
+  pythonTd2Sub: 'شرح TD 2 بالصوت والصورة: حل الأستاذ أولاً ثم طريقة بديلة',
   pythonCourseTitle: 'كورس بايثون التفاعلي بالرسوم المتحركة',
   pythonCourseSubtitle: 'شاهد كيف تتحرك القوائم والنصوص والقواميس والحلقات والدوال داخل الذاكرة خطوةً بخطوة لتسريع الفهم والمراجعة قبل الامتحان.',
   pythonCoursePlay: 'تشغيل',
@@ -1195,6 +1199,8 @@ const FR_DICT: UiDictionary = {
   raOpenStudioFromQuizBtn: 'Apprendre la méthode pas à pas',
   pythonCourseBtn: 'Cours Python animé',
   pythonCourseSub: 'Exclusif Python : apprendre toutes les notions par animation',
+  pythonTd2Btn: 'Corrigé TD 2 audio',
+  pythonTd2Sub: 'Explication audio et vidéo du TD 2 : prof puis méthode alternative',
   pythonCourseTitle: 'Cours Python interactif et animé',
   pythonCourseSubtitle: 'Visualisez en direct l’évolution des listes, chaînes, dictionnaires, boucles et fonctions en mémoire pour apprendre rapidement.',
   pythonCoursePlay: 'Lire',

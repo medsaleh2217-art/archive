@@ -34,6 +34,8 @@ import {
 import type { User } from 'firebase/auth';
 import { ACADEMIC_MODULES, SEED_MATERIALS } from './data/seedCatalog';
 import type {
+  AccessRequestRecord,
+  AccessRequestStatus,
   AuthUserSummary,
   CodeChallenge,
   CohortMaterial,
@@ -57,6 +59,7 @@ import type {
 } from './types';
 import { getCategoryLabel, getUiDict } from './utils/i18n';
 import {
+  ADMIN_EMAIL,
   buildModuleCheatSheetData,
   buildScheduledTaskNotification,
   canIncludePdfBase64InRequest,
@@ -93,7 +96,7 @@ import {
 import {
   getDeviceNotificationPermission,
   playFocusAlarmBell,
-  playTaskReminderChime,
+  playWhatsAppStyleChime,
   requestDeviceNotificationPermission,
   showDeviceNotification,
   stopFocusAlarmBell,
@@ -117,7 +120,9 @@ import {
 } from './utils/pdfStorage';
 import {
   compressImageToFirestoreDataUrl,
+  deleteAccessRequest,
   deleteMaterialFromFirestore,
+  ensureAccessRequest,
   FIRESTORE_QUOTA_UPGRADE_URL,
   isQuotaExceededError,
   loadAccessibleMaterials,
@@ -130,11 +135,16 @@ import {
   saveModuleLogoToFirestore,
   saveProgressToFirestore,
   signOutUser,
+  subscribeAllAccessRequests,
   subscribeAuthState,
+  subscribeMyAccessRequest,
   syncUserProfile,
   toAuthUserSummary,
+  updateAccessRequestStatus,
   updateMaterialInFirestore,
 } from './lib/firebase';
+import { AuthGateView, type GateState } from './components/AuthGateView';
+import { WhatsAppToastBanner, type HeadsUpBannerPayload } from './components/WhatsAppToastBanner';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { DocumentReaderModal, triggerMaterialDownload } from './components/DocumentReaderModal';
 import { UploadMaterialModal } from './components/UploadMaterialModal';
@@ -301,6 +311,7 @@ export default function App() {
   const dict = useMemo(() => getUiDict(uiLang), [uiLang]);
 
   const [pageView, setPageView] = useState<PageView>('home');
+  const [pythonCourseInitialTab, setPythonCourseInitialTab] = useState<'compare' | 'td2'>('compare');
   const [activeModuleId, setActiveModuleId] = useState<string>(ACADEMIC_MODULES[0].id);
   const [subjectSearch, setSubjectSearch] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<MaterialCategory | 'all'>('all');
@@ -427,11 +438,17 @@ export default function App() {
   const notifiedTaskIdsRef = useRef<Set<string>>(
     new Set(readLocalJson<string[]>(LOCAL_NOTIFIED_TASKS_KEY, []))
   );
-  const [activeReminderBanner, setActiveReminderBanner] = useState<{
-    task: StudyTaskItem;
-    title: string;
-    body: string;
-  } | null>(null);
+  const [headsUpBanner, setHeadsUpBanner] = useState<HeadsUpBannerPayload | null>(null);
+
+  // Private site access gate & admin join-request approval queue
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [myAccessRequest, setMyAccessRequest] = useState<AccessRequestRecord | null>(null);
+  const [accessCheckLoading, setAccessCheckLoading] = useState<boolean>(false);
+  const [accessCheckError, setAccessCheckError] = useState<string | null>(null);
+  const [accessRetryTick, setAccessRetryTick] = useState<number>(0);
+  const [accessRequests, setAccessRequests] = useState<AccessRequestRecord[]>([]);
+  const [adminInitialTab, setAdminInitialTab] = useState<'requests' | 'pending' | undefined>(undefined);
+  const seenPendingRequestIdsRef = useRef<Set<string> | null>(null);
 
   // Sync HTML dir & lang attributes whenever language changes
   useEffect(() => {
@@ -543,14 +560,7 @@ export default function App() {
         // Offline / static host fallback covered by Firestore + localStorage
       });
 
-    loadModuleLogosFromFirestore()
-      .then((logos) => {
-        if (!active || !logos) return;
-        setModuleLogos(logos);
-      })
-      .catch(() => {
-        // Fallback to local /assets/aistudio/... icons
-      });
+    // Public moduleLogos fetch moved inside approved-member effect below so locked visitors don't trigger PERMISSION_DENIED
 
     fetch('/api/ai/capabilities')
       .then((res) => (res.ok ? res.json() : null))
@@ -566,7 +576,7 @@ export default function App() {
     };
   }, []);
 
-  // Subscribe to Firebase Auth and load accessible Firestore materials + progress
+  // Subscribe to Firebase Auth state (unlocks gate only for Admin or explicitly approved accounts)
   useEffect(() => {
     let active = true;
     const unsubscribe = subscribeAuthState((user) => {
@@ -574,44 +584,15 @@ export default function App() {
       setFirebaseUser(user);
       const summary = toAuthUserSummary(user);
       setAuthUser(summary);
+      setAuthReady(true);
 
-      if (user) {
-        void syncUserProfile(user, uiLang).catch(() => {});
-        loadProgressFromFirestore(user.uid)
-          .then((remoteProgress) => {
-            if (!active || !remoteProgress) return;
-            setProgressByModule((prev) => ({ ...prev, ...remoteProgress }));
-          })
-          .catch(() => {});
+      if (!user) {
+        setMyAccessRequest(null);
+        setAccessCheckLoading(false);
+        setAccessCheckError(null);
+        setAccessRequests([]);
+        seenPendingRequestIdsRef.current = null;
       }
-
-      loadAccessibleMaterials(summary)
-        .then((firestoreMaterials) => {
-          if (!active || !firestoreMaterials) return;
-          setFirestoreMaterialIds(new Set(firestoreMaterials.map((m) => m.id)));
-          setCustomMaterials((prev) => upsertMaterials(prev, firestoreMaterials));
-          setMissingPdfIds((prev) => {
-            const next = new Set(prev);
-            for (const fm of firestoreMaterials) {
-              const isBinaryMat = fm.fileType === 'pdf' || fm.fileType === 'image';
-              if (fm.pdfStoredInFirestore || !isBinaryMat) {
-                next.delete(fm.id);
-              }
-            }
-            return next;
-          });
-          setRecoverablePdfIds((prev) => {
-            const next = new Set(prev);
-            for (const fm of firestoreMaterials) {
-              const isBinaryMat = fm.fileType === 'pdf' || fm.fileType === 'image';
-              if (fm.pdfStoredInFirestore || !isBinaryMat) {
-                next.delete(fm.id);
-              }
-            }
-            return next;
-          });
-        })
-        .catch(() => {});
     });
 
     return () => {
@@ -619,6 +600,177 @@ export default function App() {
       unsubscribe();
     };
   }, []);
+
+  const isUnverifiedAdminAttempt = Boolean(
+    firebaseUser &&
+      firebaseUser.email?.toLowerCase() === ADMIN_EMAIL &&
+      !firebaseUser.emailVerified
+  );
+
+  // For non-admin signed-in users: ensure a pending accessRequest doc exists & listen in real time
+  useEffect(() => {
+    if (!firebaseUser || authUser?.isAdmin || isUnverifiedAdminAttempt) {
+      setAccessCheckLoading(false);
+      setAccessCheckError(null);
+      return;
+    }
+
+    let active = true;
+    let unsubscribeReq: (() => void) | null = null;
+    setAccessCheckLoading(true);
+    setAccessCheckError(null);
+
+    ensureAccessRequest(firebaseUser)
+      .then((record) => {
+        if (!active) return;
+        setMyAccessRequest(record);
+        setAccessCheckLoading(false);
+        unsubscribeReq = subscribeMyAccessRequest(
+          firebaseUser.uid,
+          (liveRecord) => {
+            if (!active) return;
+            setMyAccessRequest(liveRecord);
+          },
+          (err) => {
+            if (!active) return;
+            setAccessCheckError(err.message);
+          }
+        );
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAccessCheckError(
+          err instanceof Error ? err.message : 'Unable to submit join request.'
+        );
+        setAccessCheckLoading(false);
+      });
+
+    return () => {
+      active = false;
+      unsubscribeReq?.();
+    };
+  }, [firebaseUser, authUser?.isAdmin, isUnverifiedAdminAttempt, accessRetryTick]);
+
+  const isAccessGranted = Boolean(
+    firebaseUser &&
+      (authUser?.isAdmin || (!isUnverifiedAdminAttempt && myAccessRequest?.status === 'approved'))
+  );
+
+  // Load protected Firestore data ONLY after access is granted (Admin or approved member)
+  useEffect(() => {
+    if (!isAccessGranted || !firebaseUser) return;
+    let active = true;
+
+    void syncUserProfile(firebaseUser, uiLang).catch(() => {});
+
+    loadProgressFromFirestore(firebaseUser.uid)
+      .then((remoteProgress) => {
+        if (!active || !remoteProgress) return;
+        setProgressByModule((prev) => ({ ...prev, ...remoteProgress }));
+      })
+      .catch(() => {});
+
+    loadModuleLogosFromFirestore()
+      .then((logos) => {
+        if (!active || !logos) return;
+        setModuleLogos(logos);
+      })
+      .catch(() => {});
+
+    loadAccessibleMaterials(authUser)
+      .then((firestoreMaterials) => {
+        if (!active || !firestoreMaterials) return;
+        setFirestoreMaterialIds(new Set(firestoreMaterials.map((m) => m.id)));
+        setCustomMaterials((prev) => upsertMaterials(prev, firestoreMaterials));
+        setMissingPdfIds((prev) => {
+          const next = new Set(prev);
+          for (const fm of firestoreMaterials) {
+            const isBinaryMat = fm.fileType === 'pdf' || fm.fileType === 'image';
+            if (fm.pdfStoredInFirestore || !isBinaryMat) {
+              next.delete(fm.id);
+            }
+          }
+          return next;
+        });
+        setRecoverablePdfIds((prev) => {
+          const next = new Set(prev);
+          for (const fm of firestoreMaterials) {
+            const isBinaryMat = fm.fileType === 'pdf' || fm.fileType === 'image';
+            if (fm.pdfStoredInFirestore || !isBinaryMat) {
+              next.delete(fm.id);
+            }
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [isAccessGranted, firebaseUser?.uid, authUser?.isAdmin]);
+
+  // Admin real-time listener for incoming join requests -> WhatsApp-style alert + native popup
+  useEffect(() => {
+    if (!authUser?.isAdmin || !firebaseUser) {
+      setAccessRequests([]);
+      seenPendingRequestIdsRef.current = null;
+      return;
+    }
+
+    const unsubscribe = subscribeAllAccessRequests(
+      (list) => {
+        setAccessRequests(list);
+        const pendingItems = list.filter((r) => r.status === 'pending');
+
+        if (seenPendingRequestIdsRef.current === null) {
+          seenPendingRequestIdsRef.current = new Set(pendingItems.map((r) => r.uid));
+          return;
+        }
+
+        const fresh = pendingItems.filter((r) => !seenPendingRequestIdsRef.current!.has(r.uid));
+        for (const r of pendingItems) {
+          seenPendingRequestIdsRef.current.add(r.uid);
+        }
+
+        if (fresh.length > 0) {
+          const newest = fresh[0];
+          const notifTitle =
+            uiLang === 'ar'
+              ? `طلب انضمام جديد: ${newest.displayName}`
+              : `Nouvelle demande : ${newest.displayName}`;
+          const notifBody = newest.email;
+
+          if (focusSoundEnabled) {
+            void playWhatsAppStyleChime();
+          }
+          void showDeviceNotification({
+            title: notifTitle,
+            body: notifBody,
+            tag: `da2i-join-${newest.uid}`,
+          });
+          setHeadsUpBanner({
+            id: `join-${newest.uid}-${Date.now()}`,
+            kind: 'access_request',
+            sourceLabel: uiLang === 'ar' ? 'طلب انضمام للموقع' : "Demande d'accès",
+            title: notifTitle,
+            body: notifBody,
+            actionLabel: uiLang === 'ar' ? 'مراجعة الطلب' : 'Examiner',
+            onAction: () => {
+              setAdminInitialTab('requests');
+              setPageView('admin');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            },
+          });
+        }
+      },
+      () => {
+        // Ignore transient permission errors on sign-out
+      }
+    );
+
+    return () => unsubscribe();
+  }, [authUser?.isAdmin, firebaseUser?.uid, uiLang, focusSoundEnabled]);
 
   const allMaterials = useMemo(() => {
     const merged = new Map<string, CohortMaterial>();
@@ -639,6 +791,21 @@ export default function App() {
     () => partitionMaterialsByStatus(allMaterials),
     [allMaterials]
   );
+
+  const pendingJoinRequestsCount = useMemo(
+    () => accessRequests.filter((r) => r.status === 'pending').length,
+    [accessRequests]
+  );
+
+  const handleUpdateAccessRequest = async (uid: string, status: AccessRequestStatus) => {
+    if (!firebaseUser || !authUser?.isAdmin) return;
+    await updateAccessRequestStatus(uid, status, firebaseUser);
+  };
+
+  const handleDeleteAccessRequest = async (uid: string) => {
+    if (!firebaseUser || !authUser?.isAdmin) return;
+    await deleteAccessRequest(uid);
+  };
 
   const moduleGroups = useMemo(() => {
     const q = subjectSearch.trim().toLowerCase();
@@ -845,6 +1012,11 @@ export default function App() {
     }
     setPageView(target);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openPythonView = (tab: 'compare' | 'td2') => {
+    setPythonCourseInitialTab(tab);
+    openStudyPage('python_course');
   };
 
   const openUploadModalWithCategory = (defaultCat: MaterialCategory = 'td') => {
@@ -1853,6 +2025,18 @@ export default function App() {
           body: dict.pomodoroTimeUpDesc,
           tag: 'da2i-focus-complete',
         });
+        setHeadsUpBanner({
+          id: `focus-${Date.now()}`,
+          kind: 'focus',
+          sourceLabel: uiLang === 'ar' ? 'مؤقت التركيز' : 'Minuteur focus',
+          title: dict.pomodoroTimeUpTitle,
+          body: dict.pomodoroTimeUpDesc,
+          actionLabel: uiLang === 'ar' ? 'إيقاف التنبيه' : 'Arrêter',
+          onAction: () => {
+            stopFocusAlarmBell();
+            setFocusAlarmActive(false);
+          },
+        });
       }
     };
 
@@ -1886,10 +2070,18 @@ export default function App() {
       const modTitle =
         ACADEMIC_MODULES.find((m) => m.id === first.moduleId)?.titleFr ?? first.moduleId;
       const formatted = buildScheduledTaskNotification(first, modTitle, uiLang);
-      setActiveReminderBanner({ task: first, title: formatted.title, body: formatted.body });
       if (focusSoundEnabled) {
-        void playTaskReminderChime();
+        void playWhatsAppStyleChime();
       }
+      setHeadsUpBanner({
+        id: `task-${first.id}-${Date.now()}`,
+        kind: 'task',
+        sourceLabel: uiLang === 'ar' ? 'جدول المهام' : 'Planning',
+        title: formatted.title,
+        body: formatted.body,
+        actionLabel: dict.plannerOpenLinkedTargetBtn,
+        onAction: () => handleOpenTaskTarget(first),
+      });
 
       for (const task of dueTasks) {
         const mTitle =
@@ -1982,7 +2174,7 @@ export default function App() {
       setNotificationPermission(perm);
     }
     if (focusSoundEnabled) {
-      void playTaskReminderChime();
+      void playWhatsAppStyleChime();
     }
     const sampleTitle =
       uiLang === 'ar'
@@ -1990,8 +2182,8 @@ export default function App() {
         : `Rappel de révision : ${activeModule.titleFr}`;
     const sampleBody =
       uiLang === 'ar'
-        ? 'مثال لإشعار شاشة الجهاز لمهامك ومواعيدك المجدولة.'
-        : 'Exemple de notification sur l’écran de votre appareil pour vos révisions.';
+        ? 'هذا شكل الإشعار المنبثق على الشاشة تماماً مثل رسالة واتساب لمهامك وطلبات الانضمام.'
+        : 'Aperçu de notification contextuelle pour vos révisions et demandes d’accès.';
 
     await showDeviceNotification({
       title: sampleTitle,
@@ -1999,25 +2191,19 @@ export default function App() {
       tag: `da2i-test-${Date.now()}`,
     });
 
-    setActiveReminderBanner({
-      task: {
-        id: 'sample_preview',
-        moduleId: activeModule.id,
-        title: sampleTitle,
-        dueDate: new Date().toISOString().slice(0, 10),
-        priority: 'high',
-        kind: 'revision',
-        targetType: 'general',
-        completed: false,
-        createdAtMs: Date.now(),
-      },
+    setHeadsUpBanner({
+      id: `test-${Date.now()}`,
+      kind: 'test',
+      sourceLabel: uiLang === 'ar' ? 'إشعار DA2I' : 'Notification DA2I',
       title: sampleTitle,
       body: sampleBody,
+      actionLabel: uiLang === 'ar' ? 'فتح جدول المهام' : 'Ouvrir le planning',
+      onAction: () => openStudyPage('planner'),
     });
   };
 
   const handleOpenTaskTarget = (task: StudyTaskItem) => {
-    setActiveReminderBanner(null);
+    setHeadsUpBanner(null);
     setActiveModuleId(task.moduleId);
     setCategoryFilter('all');
     setSearchQuery('');
@@ -2264,11 +2450,56 @@ export default function App() {
   const liveTimerMins = String(Math.floor(focusSecondsLeft / 60)).padStart(2, '0');
   const liveTimerSecs = String(focusSecondsLeft % 60).padStart(2, '0');
 
+  // Private site gate: only admin (medsaleh2217@gmail.com verified) or explicitly approved users enter
+  if (!authReady || !isAccessGranted) {
+    let gateState: GateState = 'loading';
+    if (!authReady) {
+      gateState = 'loading';
+    } else if (!firebaseUser) {
+      gateState = 'signed_out';
+    } else if (isUnverifiedAdminAttempt) {
+      gateState = 'unverified_admin';
+    } else if (accessCheckError) {
+      gateState = 'error';
+    } else if (accessCheckLoading || !myAccessRequest) {
+      gateState = 'request_loading';
+    } else if (myAccessRequest.status === 'rejected') {
+      gateState = 'rejected';
+    } else {
+      gateState = 'pending';
+    }
+
+    return (
+      <AuthGateView
+        gateState={gateState}
+        user={firebaseUser}
+        accessRequest={myAccessRequest}
+        gateError={accessCheckError}
+        uiLang={uiLang}
+        dict={dict}
+        onToggleLang={() => setUiLang((prev) => (prev === 'ar' ? 'fr' : 'ar'))}
+        onAuthenticated={(user) => {
+          setFirebaseUser(user);
+          const summary = toAuthUserSummary(user);
+          setAuthUser(summary);
+        }}
+        onRetryCheck={() => setAccessRetryTick((t) => t + 1)}
+        onSignOut={() => void handleSignOut()}
+      />
+    );
+  }
+
   return (
-    <div className="min-h-screen flex flex-col text-slate-900 overflow-x-hidden relative">
+    <div className="min-h-screen flex flex-col text-slate-900 overflow-x-clip relative">
       {/* Ambient Backdrop & Subtle Dot Grid */}
       <div className="ai-ambient-bg" aria-hidden="true" />
       <div className="ai-dot-grid" aria-hidden="true" />
+
+      <WhatsAppToastBanner
+        banner={headsUpBanner}
+        uiLang={uiLang}
+        onDismiss={() => setHeadsUpBanner(null)}
+      />
 
       <OfflineIndicator dict={dict} />
 
@@ -2339,9 +2570,9 @@ export default function App() {
                 >
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden sm:inline">{dict.adminPanelBtn}</span>
-                  {adminModerationStats.pending.length > 0 && (
-                    <span className="font-mono text-[10px] font-bold bg-amber-500 text-white px-1.5 py-0.2 rounded-full tabular-nums">
-                      {adminModerationStats.pending.length}
+                  {(adminModerationStats.pending.length + pendingJoinRequestsCount) > 0 && (
+                    <span className="font-mono text-[10px] font-bold bg-rose-500 text-white px-1.5 py-0.2 rounded-full tabular-nums">
+                      {adminModerationStats.pending.length + pendingJoinRequestsCount}
                     </span>
                   )}
                 </button>
@@ -2437,39 +2668,7 @@ export default function App() {
         </div>
       )}
 
-      {activeReminderBanner && (
-        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4">
-          <div
-            role="status"
-            data-testid="scheduled-task-reminder-banner"
-            className="rounded-2xl bg-blue-600 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <BellRing className="w-5 h-5 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-sm font-extrabold truncate">{activeReminderBanner.title}</p>
-                <p className="text-xs text-blue-100 truncate">{activeReminderBanner.body}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => handleOpenTaskTarget(activeReminderBanner.task)}
-                className="px-3.5 py-1.5 rounded-xl bg-white text-blue-700 hover:bg-blue-50 text-xs font-extrabold cursor-pointer"
-              >
-                {dict.plannerOpenLinkedTargetBtn}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveReminderBanner(null)}
-                className="px-3 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold cursor-pointer"
-              >
-                {dict.plannerDismissReminderBtn}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* WhatsApp-style floating popup notification replaces the old static inline bar */}
 
 
 
@@ -2734,15 +2933,26 @@ export default function App() {
                     )}
 
                     {activeModule.id === 'python' && (
-                      <button
-                        type="button"
-                        onClick={() => openStudyPage('python_course')}
-                        data-testid="subject-python-course-btn"
-                        className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-950 bg-amber-300 hover:bg-amber-400 border border-amber-400 px-3.5 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap shadow-xs"
-                      >
-                        <PlayCircle className="w-4 h-4 text-slate-950" />
-                        <span>{dict.pythonCourseBtn}</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openPythonView('compare')}
+                          data-testid="subject-python-course-btn"
+                          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-950 bg-amber-300 hover:bg-amber-400 border border-amber-400 px-3.5 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                        >
+                          <PlayCircle className="w-4 h-4 text-slate-950" />
+                          <span>{dict.pythonCourseBtn}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openPythonView('td2')}
+                          data-testid="subject-python-td2-btn"
+                          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 border border-emerald-700 px-3.5 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                        >
+                          <Headphones className="w-4 h-4 text-white" />
+                          <span>{dict.pythonTd2Btn}</span>
+                        </button>
+                      </>
                     )}
 
                     <button
@@ -3193,6 +3403,8 @@ export default function App() {
             <PythonCourseView
               uiLang={uiLang}
               dict={dict}
+              initialTab={pythonCourseInitialTab}
+              pythonMaterials={visibleCatalogMaterials.filter((m) => m.moduleId === 'python')}
               onBackToSubject={() => setPageView('subject')}
               onOpenTestMe={() => setPageView('testme')}
               onOpenSandbox={openSandboxWithCode}
@@ -3220,6 +3432,7 @@ export default function App() {
               focusAlarmActive={focusAlarmActive}
               focusSoundEnabled={focusSoundEnabled}
               notificationPermission={notificationPermission}
+              getModuleBadge={(id) => getCourseVisualBadge(id, moduleLogos)}
               onSelectFocusDuration={handleSelectFocusDuration}
               onToggleFocusRunning={handleToggleFocusRunning}
               onResetFocusTimer={handleResetFocusTimer}
@@ -3292,6 +3505,11 @@ export default function App() {
               onOpenUpload={() => openUploadModalWithCategory('cours')}
               onSyncAllToFirebase={handleSyncAllToFirebase}
               onUploadModuleLogo={handleUploadModuleLogo}
+              accessRequests={accessRequests}
+              initialTab={adminInitialTab}
+              uiLang={uiLang}
+              onUpdateAccessRequest={handleUpdateAccessRequest}
+              onDeleteAccessRequest={handleDeleteAccessRequest}
               onBackHome={navigateHome}
             />
           )}
@@ -3406,22 +3624,38 @@ export default function App() {
                   </button>
                 )}
 
-                {/* EXCLUSIVE: Animated Python Course (ONLY for Python / python) */}
+                {/* EXCLUSIVE: Animated Python Course & TD 2 Audio Solutions (ONLY for Python / python) */}
                 {activeModule.id === 'python' && (
-                  <button
-                    type="button"
-                    data-testid="fab-python-course-btn"
-                    onClick={() => openStudyPage('python_course')}
-                    className="w-full flex items-center gap-3 p-2.5 rounded-xl transition-all group cursor-pointer text-start hover:bg-amber-50 text-slate-800 hover:text-slate-950"
-                  >
-                    <div className="w-9 h-9 rounded-xl bg-amber-100 text-slate-950 group-hover:bg-amber-400 flex items-center justify-center shrink-0 transition-colors">
-                      <PlayCircle className="w-4 h-4" />
-                    </div>
-                    <div className="flex flex-col flex-1 text-start">
-                      <span className="text-sm font-bold leading-tight">{dict.pythonCourseBtn}</span>
-                      <span className="text-[11px] text-slate-400">{dict.pythonCourseSub}</span>
-                    </div>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      data-testid="fab-python-course-btn"
+                      onClick={() => openPythonView('compare')}
+                      className="w-full flex items-center gap-3 p-2.5 rounded-xl transition-all group cursor-pointer text-start hover:bg-amber-50 text-slate-800 hover:text-slate-950"
+                    >
+                      <div className="w-9 h-9 rounded-xl bg-amber-100 text-slate-950 group-hover:bg-amber-400 flex items-center justify-center shrink-0 transition-colors">
+                        <PlayCircle className="w-4 h-4" />
+                      </div>
+                      <div className="flex flex-col flex-1 text-start">
+                        <span className="text-sm font-bold leading-tight">{dict.pythonCourseBtn}</span>
+                        <span className="text-[11px] text-slate-400">{dict.pythonCourseSub}</span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="fab-python-td2-btn"
+                      onClick={() => openPythonView('td2')}
+                      className="w-full flex items-center gap-3 p-2.5 rounded-xl transition-all group cursor-pointer text-start hover:bg-emerald-50 text-slate-800 hover:text-slate-950"
+                    >
+                      <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                        <Headphones className="w-4 h-4" />
+                      </div>
+                      <div className="flex flex-col flex-1 text-start">
+                        <span className="text-sm font-bold leading-tight">{dict.pythonTd2Btn}</span>
+                        <span className="text-[11px] text-slate-400">{dict.pythonTd2Sub}</span>
+                      </div>
+                    </button>
+                  </>
                 )}
 
                 {/* Option 5: Code Sandbox */}
